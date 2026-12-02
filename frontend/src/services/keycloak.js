@@ -66,6 +66,30 @@ const keycloak = {
     return request("/api/me/access-token", { cache: "no-store" });
   },
 
+  getCare() {
+    return request("/api/care");
+  },
+
+  viewPatient(id) {
+    return request(`/api/care/patients/${encodeURIComponent(id)}/view`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+  },
+
+  getSummary() {
+    return request("/api/admin/summary");
+  },
+
+  getAudit() {
+    return request("/api/admin/audit");
+  },
+
+  getUserLog() {
+    return request("/api/admin/user-events");
+  },
+
   listUsers(first) {
     return request(`/api/admin/users?first=${first}`);
   },
@@ -75,6 +99,14 @@ const keycloak = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(user),
+    });
+  },
+
+  assignRole(id, role) {
+    return request(`/api/admin/users/${encodeURIComponent(id)}/roles`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role }),
     });
   },
 
