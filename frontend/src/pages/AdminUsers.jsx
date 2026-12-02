@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import keycloak from "../services/keycloak";
 
+const portalRoles = ["patient", "doctor", "admin"];
+
 function AdminUsers({ currentUserId }) {
   const [page, setPage] = useState({ users: [], hasNext: false });
   const [first, setFirst] = useState(0);
@@ -9,6 +11,7 @@ function AdminUsers({ currentUserId }) {
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -23,19 +26,22 @@ function AdminUsers({ currentUserId }) {
   }, [first, revision]);
 
   function loadPage(offset) {
+    setNotice("");
     setError("");
     setLoading(true);
     setFirst(offset);
     setRevision((value) => value + 1);
   }
 
-  async function changeUsers(action, offset) {
+  async function changeUsers(action, offset, successMessage = "") {
     setSaving(true);
     setError("");
+    setNotice("");
     try {
       await action();
       setAdding(false);
       loadPage(offset);
+      setNotice(successMessage);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -49,6 +55,17 @@ function AdminUsers({ currentUserId }) {
     changeUsers(() => keycloak.createUser(fields), 0);
   }
 
+  function assignRole(event, user) {
+    event.preventDefault();
+    const role = new FormData(event.currentTarget).get("role");
+    if (role === "admin" && !window.confirm(`Grant admin access to ${user.username}?`)) return;
+    changeUsers(
+      () => keycloak.assignRole(user.id, role),
+      first,
+      `${role} assigned to ${user.username}.`,
+    );
+  }
+
   function deleteUser(user) {
     if (!window.confirm(`Delete ${user.username} from Keycloak?`)) return;
     const offset = page.users.length === 1 ? Math.max(0, first - 20) : first;
@@ -58,9 +75,10 @@ function AdminUsers({ currentUserId }) {
   return (
     <section className="dashboard-section" aria-labelledby="users-heading">
       <div className="section-heading">
-        <h2 id="users-heading">Users</h2>
+        <h2 id="users-heading">User management</h2>
         {!adding && <button className="primary-button" onClick={() => setAdding(true)}>Add user</button>}
       </div>
+      {notice && <p role="status">{notice}</p>}
       {error && <p className="dashboard-error" role="alert">{error}</p>}
       {adding && (
         <form className="profile-form" onSubmit={addUser}>
@@ -80,17 +98,32 @@ function AdminUsers({ currentUserId }) {
           {page.users.length === 0 ? <p>No users to display.</p> : (
             <div className="table-scroll">
               <table>
-                <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th><th scope="col">Actions</th></tr></thead>
                 <tbody>
                   {page.users.map((user) => (
                     <tr key={user.id}>
                       <td>{user.username}</td>
                       <td>{[user.firstName, user.lastName].filter(Boolean).join(" ") || "—"}</td>
                       <td>{user.email || "—"}</td>
-                      <td>{user.id === currentUserId ? "You" : (
-                        <button className="delete-button" disabled={saving} onClick={() => deleteUser(user)}
-                          aria-label={`Delete ${user.username}`}>Delete</button>
-                      )}</td>
+                      <td>{user.roles.join(", ") || "—"}</td>
+                      <td>
+                        <div className="user-actions">
+                          <form className="user-role-actions" onSubmit={(event) => assignRole(event, user)}>
+                            <select name="role" aria-label={`Role for ${user.username}`} defaultValue=""
+                              disabled={saving || user.roles.length === portalRoles.length} required>
+                              <option value="" disabled>{user.roles.join(", ") || "Select role"}</option>
+                              {portalRoles.filter((role) => !user.roles.includes(role)).map((role) => (
+                                <option key={role} value={role}>{role}</option>
+                              ))}
+                            </select>
+                            {user.roles.length < portalRoles.length && <button disabled={saving}>Assign</button>}
+                          </form>
+                          {user.id !== currentUserId && (
+                            <button className="delete-button" disabled={saving} onClick={() => deleteUser(user)}
+                              aria-label={`Delete ${user.username}`}>Delete</button>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
