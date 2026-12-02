@@ -1,6 +1,6 @@
 # คู่มือนักพัฒนา Keycloak Auth Project
 
-โปรเจกต์นี้ใช้ React แสดงหน้า Home, Express ดูแลเซสชันและ API และ Keycloak จัดการการสมัคร การเข้าสู่ระบบ และบัญชีผู้ใช้ คู่มือนี้ใช้ค่าตัวอย่างของเครื่อง local ใน realm `my-company` และ Keycloak `26.8.2` ตาม Docker Compose
+โปรเจกต์นี้ใช้ React แสดงพอร์ทัลตาม Realm Role, Express ดูแลเซสชันและ API และ Keycloak จัดการการสมัคร การเข้าสู่ระบบ และบัญชีผู้ใช้ คู่มือนี้ใช้ค่าตัวอย่างของเครื่อง local ใน realm `my-company` และ Keycloak `26.8.2` ตาม Docker Compose
 
 ## Architecture
 
@@ -27,21 +27,21 @@ flowchart LR
 | ส่วน                                                                               | หน้าที่                                                                              |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | [backend/server.js](backend/server.js) | ตั้งค่า OIDC, ตรวจ callback, เก็บเซสชัน, ส่งข้อมูลผู้ใช้ และเรียก Keycloak Admin API |
-| [Home.jsx](frontend/src/pages/Home.jsx) | แสดงโปรไฟล์และ Role, เปิดฟอร์มแก้โปรไฟล์ และเรียกดู Access Token ตามที่ผู้ใช้กด |
+| [Dashboards.jsx](frontend/src/pages/Dashboards.jsx) | แสดงหน้า Patient, Doctor และ Admin |
 | [AdminUsers.jsx](frontend/src/pages/AdminUsers.jsx) | แสดงรายการผู้ใช้แบบแบ่งหน้าและฟอร์มเพิ่มหรือลบบัญชีสำหรับแอดมิน |
 | [keycloak.js](frontend/src/services/keycloak.js) | เริ่ม Login และ Logout ผ่าน backend และส่ง session cookie ไปกับ API requests |
 | [ธีม app-registration](keycloak/themes/app-registration/login/theme.properties) | สืบทอด UI ของ `keycloak.v2` พร้อมลิงก์ Register และปุ่มสมัครด้วย Google หรือ Microsoft |
 | [docker-compose.yml](docker-compose.yml) | รัน Keycloak, mount ธีม และเก็บข้อมูล Keycloak ใน named volume |
 
-เบราว์เซอร์ใช้คุกกี้ `keycloak.sid` แบบ HttpOnly เพื่ออ้างถึงเซสชันใน backend เซสชันเก็บข้อมูลผู้ใช้, ID token สำหรับ Logout และ Access token สำหรับปุ่ม Debug แอปใช้ MemoryStore ตามค่าเริ่มต้นของ `express-session` การรีสตาร์ต backend จึงล้างเซสชันของแอป ส่วนข้อมูลบัญชีที่บันทึกใน Keycloak อยู่ใน Docker volume
+เบราว์เซอร์ใช้คุกกี้ `keycloak.sid` แบบ HttpOnly เพื่ออ้างถึงเซสชันใน backend เซสชันเก็บข้อมูลผู้ใช้, ID token สำหรับ Logout และ Access token สำหรับ API ตรวจสอบเซสชัน แอปใช้ MemoryStore ตามค่าเริ่มต้นของ `express-session` การรีสตาร์ต backend จึงล้างเซสชันของแอป ส่วนข้อมูลบัญชีที่บันทึกใน Keycloak อยู่ใน Docker volume
 
 ### เส้นทาง Login, Register และ Logout
 
 ```mermaid
 flowchart TD
-    Home["React Home เรียก GET /api/me"]
-    Home -->|"200"| Profile["แสดงโปรไฟล์และ Role"]
-    Home -->|"401"| Login["/auth/login เปิดหน้า Login ของ Keycloak"]
+    Portal["React เรียก GET /api/me"]
+    Portal -->|"200"| Profile["เปิดหน้า Patient, Doctor หรือ Admin ตาม Realm Role"]
+    Portal -->|"401"| Login["/auth/login เปิดหน้า Login ของ Keycloak"]
     Login -->|"รหัสผ่านหรือ Sign in with Google"| Callback["/auth/callback"]
     Login -->|"Sign in with Microsoft"| MicrosoftLogin["/auth/login/microsoft เปิดหน้าเลือกบัญชี"]
     MicrosoftLogin --> Callback
@@ -54,8 +54,8 @@ flowchart TD
     Callback --> Verify["แลก authorization code และตรวจ state, nonce, PKCE"]
     Verify --> Intent{"registering เป็น true?"}
     Intent -->|"ใช่"| End["จบเซสชัน Keycloak ที่เกิดจากการสมัคร"]
-    Intent -->|"ไม่ใช่"| Save["สร้างเซสชันแอปแล้ว redirect ไป /home"]
-    Save --> Home
+    Intent -->|"ไม่ใช่"| Save["สร้างเซสชันแอปแล้ว redirect ไป /"]
+    Save --> Portal
     Profile -->|"Logout"| Logout["/auth/logout ล้างเซสชันแอปและจบเซสชัน Keycloak"]
     End --> Return["/auth/logout/callback"]
     Logout --> Return
@@ -65,16 +65,21 @@ flowchart TD
 - **Role ที่แสดง** มาจาก Realm Roles และ Client Roles ที่อยู่ใน ID token หรือ Access token ระบบรวมชื่อและตัดชื่อซ้ำ ส่วน `userForResponse()` กรอง Role ระบบหกตัวก่อนส่งให้ frontend
 - **สิทธิ์ Admin** มาจาก Realm Role ชื่อ `admin` ใน `realm_access.roles` ตอนล็อกอิน Backend เก็บผลเป็น `isAdmin` และใช้ `requireAdmin` ตรวจทุก API จัดการผู้ใช้ การเปลี่ยน Role มีผลต่อเซสชันใหม่เมื่อเข้าสู่ระบบอีกครั้ง
 - **Service account** เป็นตัวตนที่ backend ใช้เรียก Admin REST API สิทธิ์ `realm-management/manage-users` อยู่บน service account ของ client สำหรับจัดการผู้ใช้ แอปเลือกบัญชีของเจ้าของโปรไฟล์จาก `session.user.id`
-- **Debug token** ปุ่ม **Log Access Token & JWT** เรียก API เฉพาะเมื่อกด แล้วพิมพ์ Access token และ JWT payload ของเซสชันนั้นลง Console ควรปิดบัง token ก่อนแชร์ Console หรือภาพหน้าจอ
 
-### API ที่ frontend ใช้
+### API ของแอป
 
 | Method และ path                | สิทธิ์             | ผลลัพธ์                                                                       |
 | ------------------------------ | ------------------ | ----------------------------------------------------------------------------- |
 | `GET /health`                  | ทุกคน              | ตรวจว่า Express พร้อมรับคำขอ                                                  |
-| `GET /api/me`, `GET /api/home` | มีเซสชันแอป        | โปรไฟล์, Role ที่กรองแล้ว และ `isAdmin`                                       |
+| `GET /api/me` | มีเซสชันแอป        | โปรไฟล์, Role และ `dashboardRole`                                       |
 | `GET /api/me/access-token`     | มีเซสชันแอป        | Access token ของตัวเองและ decoded JWT payload พร้อม `Cache-Control: no-store` |
 | `PUT /api/me/profile`          | มีเซสชันแอป        | บันทึก Username, First name และ Last name ของผู้ใช้ปัจจุบันลง Keycloak        |
+| `GET /api/care` | Realm Role `patient` หรือ `doctor` | วอร์ดและแพทย์ที่ได้รับมอบหมาย หรือรายชื่อผู้ป่วยที่ได้รับมอบหมาย |
+| `GET /api/admin/summary` | Realm Role `admin` | จำนวนบัญชี แพทย์ ผู้ป่วย และวอร์ด |
+| `POST /api/care/patients/:id/view` | Realm Role `doctor` | เปิดข้อมูลโปรไฟล์ผู้ป่วยใน Assignment ของแพทย์และบันทึกการเข้าดู |
+| `POST /api/admin/users/:id/roles` | Realm Role `admin` | เพิ่ม Realm Role `patient`, `doctor` หรือ `admin` ให้ผู้ใช้ |
+| `GET /api/admin/user-events` | Realm Role `admin` | เหตุการณ์ผู้ใช้ล่าสุดรวมเหตุการณ์ Keycloak และการเปิดดูข้อมูลผู้ป่วย สูงสุด 25 รายการ |
+| `GET /api/admin/audit` | Realm Role `admin` | เหตุการณ์ผู้ดูแลล่าสุดจาก Keycloak สูงสุด 25 รายการ |
 | `GET /api/admin/users?first=0` | Realm Role `admin` | รายการผู้ใช้หน้าละ 20 รายการ                                                  |
 | `POST /api/admin/users`        | Realm Role `admin` | สร้างบัญชีด้วยรหัสผ่านชั่วคราวที่ต้องเปลี่ยนเมื่อเข้าสู่ระบบ                  |
 | `DELETE /api/admin/users/:id`  | Realm Role `admin` | ลบบัญชีที่เลือก โดย backend ปฏิเสธการลบบัญชีของผู้เรียกเอง                    |
@@ -136,14 +141,30 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 4. เข้า **Client scopes → Add client scope** แล้วเพิ่ม `kc-admin-api` เป็น **Default** โค้ดเรียก client credentials grant โดยอาศัย default scopes ที่ผูกกับ client
 5. คัดลอก Client ID กับ Secret ไปที่ `KEYCLOAK_PROFILE_CLIENT_ID` และ `KEYCLOAK_PROFILE_CLIENT_SECRET` แล้วรีสตาร์ต backend
 
-สำหรับปุ่มจัดการบัญชีบนหน้า Home ให้สร้าง Realm Role `admin` ใน **Realm roles** แล้ว assign ให้บัญชีทดสอบผ่าน **Users → Role mapping** ส่วน `manage-users` ให้กับ service account ตามขั้นตอนข้างบน [คู่มือ Service accounts](https://www.keycloak.org/docs/latest/server_admin/#_service_accounts) · [ข้อกำหนด Admin API ของ Keycloak 26.8.2](https://www.keycloak.org/docs/26.8.2/upgrading/#admin-rest-api-now-enforces-an-audience-check)
+### ตั้งค่าพอร์ทัลโรงพยาบาล
+
+1. สร้าง Realm Roles ชื่อ `patient`, `doctor` และ `admin` แล้ว assign ผ่าน **Admin → User management → Assign** หรือ **Keycloak → Users → Role mapping** ออกจากระบบแล้วเข้าใหม่หลังเปลี่ยน Role หากบัญชีมีหลาย Role แอปจะเลือกตามลำดับ Admin → Doctor → Patient
+2. สำหรับ Audit log ให้เพิ่ม `realm-management/view-events` ให้ service account และ scope mapping ของ profile client จากนั้นเปิด **Realm settings → Events → Admin events settings → Save events** เปิด **User events settings → Save events** ด้วยเพื่อบันทึกเหตุการณ์ผู้ใช้ เช่น LOGIN, LOGIN_ERROR และ LOGOUT หน้า Admin → Audit log รวมเหตุการณ์ทั้งสองแบบและกรองประเภทได้ [คู่มือ Keycloak Admin Events](https://www.keycloak.org/docs/26.0.8/server_admin/index.html#_auditing_admin_events)
+3. ตั้งกลุ่มด้วยโครงสร้าง `Ward A/Assignment/<กลุ่มของแพทย์>` (ใช้ `Assign` แทน `Assignment` ได้) แล้วเพิ่มผู้ป่วยที่รับผิดชอบเป็นสมาชิกกลุ่มนั้นผ่าน **Keycloak → Users → Groups** ชื่อกลุ่ม เช่น `doctor1` จับคู่กับ `accountId` ของแพทย์ เช่น `DOC-001` ภายใน Ward เดียวกัน ให้ตั้ง `accountId` ให้แก้ได้เฉพาะ Admin ใน Keycloak และใช้เลขที่ไม่ซ้ำกันในวอร์ดเดียวกัน
+
+หน้า Patient แสดงวอร์ดตามสมาชิกกลุ่ม Ward และแสดงแพทย์ที่มีเลขตรงกับกลุ่ม Assignment ของตน หน้า Doctor แสดงผู้ป่วยในกลุ่ม Assignment ที่มีเลขตรงกับ `accountId` ของแพทย์ ระบบตรวจกลุ่มย่อยทั้งหมด กรองตาม Effective Realm Role และแสดงแต่ละบัญชีครั้งเดียว
+
+เมื่อแพทย์กด **View details** ระบบบันทึกเหตุการณ์ `VIEW_PATIENT_DETAILS` พร้อมบัญชีแพทย์และรหัสผู้ป่วยไว้ใน SQLite และแสดงใน **Admin → Audit log → User events** ไฟล์เริ่มต้นอยู่ที่ `backend/patient-view-log.sqlite` ตั้ง `PATIENT_VIEW_LOG_PATH` ได้หากต้องการใช้ตำแหน่งจัดเก็บอื่น
+
+### HIS API สำหรับระบบภายนอก
+
+`GET /api/his/patients/:accountId` ใช้ Keycloak access token ผ่านหัวข้อ `Authorization: Bearer <token>` และคืนเฉพาะรหัสบัญชี ชื่อ และนามสกุลของผู้ป่วยหนึ่งคน ตาม `accountId` ใน Keycloak เช่น `PAT-001`
+
+- Client ภายนอกที่อนุญาตค่าเริ่มต้นคือ `external-lab` ใช้ Client Credentials และต้องได้รับ Client Role `patient-read` ของ `his-api`
+- Token ต้องมี audience `his-api` ตั้ง Audience Mapper ฝั่ง Keycloak หากยังไม่ได้ตั้ง ปรับชื่อด้วย `KEYCLOAK_HIS_CLIENT_ID` และ `KEYCLOAK_HIS_AUDIENCE` ใน `backend/.env` หากใช้ชื่ออื่น
+- API ตอบ `401` สำหรับ token ที่ขาดหรือไม่ผ่านการตรวจสอบ, `403` เมื่อ client หรือ role ไม่ตรง และ `404` เมื่อไม่พบรหัสผู้ป่วย ใช้ `npm --prefix backend test` เพื่อตรวจ middleware
 
 ### เปิด Google Login และ Register
 
 1. ใน Google Auth Platform สร้าง OAuth client ประเภท **Web application** แล้วตั้ง Authorized redirect URI ให้ตรงกับช่อง Redirect URI ที่ Keycloak แสดง สำหรับ local และ alias `google` คือ `http://localhost:8080/realms/my-company/broker/google/endpoint`
 2. ใน realm ของแอปไปที่ **Identity providers → Add provider → Google** ใช้ alias `google` แล้วใส่ Google Client ID และ Secret
 3. ตรวจว่า Google provider เปิดใช้งาน และแสดงบนหน้า Login หาก Google OAuth app อยู่ในโหมด **Testing** ให้ตั้งค่าบัญชีทดสอบตามการตั้งค่า Audience ของโปรเจกต์ Google
-4. ทดสอบแยกทั้ง **Sign in with Google** จากหน้า Login และ **Sign up with Google** จากหน้า Register ตัวแรกเข้า Home หลังสำเร็จ ตัวหลังกลับหน้า Login
+4. ทดสอบแยกทั้ง **Sign in with Google** จากหน้า Login และ **Sign up with Google** จากหน้า Register ตัวแรกเข้าพอร์ทัล หลังสำเร็จ ตัวหลังกลับหน้า Login
 
 [คู่มือ Google OAuth](https://developers.google.com/identity/protocols/oauth2/web-server#creatingcred) · [คู่มือ Google Identity Provider ของ Keycloak](https://www.keycloak.org/docs/latest/server_admin/#_google)
 
@@ -154,9 +175,9 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 3. ตรวจว่า login client ใช้ธีม `app-registration` และ Microsoft provider เปิดให้แสดงบนหน้า Login ปุ่ม Microsoft ใน Login และ Register ขอ `prompt=select_account` เพื่อเปิดหน้าเลือกบัญชี [Microsoft OAuth authorization code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow)
 4. ถ้าต้องการข้ามหน้าทบทวนข้อมูลครั้งแรก ให้ทำสำเนา **First Broker Login** ใน **Authentication → Flows** ปิด **Review Profile** ใน flow ที่คัดลอก แล้วเลือก flow นั้นใน **First login flow override** ของ Microsoft provider คงขั้นตอนยืนยันการเชื่อมบัญชีเดิมไว้ หาก Entra ไม่มีชื่อหรือนามสกุล ให้ตรวจ Required field ใน **Realm settings → User profile** การเปลี่ยนเงื่อนไขช่องบังคับมีผลทั้ง realm [คู่มือ First Login Flow ของ Keycloak](https://www.keycloak.org/docs/26.8.2/server_admin/#_identity_broker_first_login)
 
-หน้า Home อ่านชื่อ นามสกุล และอีเมลจาก token ที่ Keycloak ออกให้แอป โดยใช้ ID token เป็นหลักและ Access token เป็นค่าสำรอง ถ้าไม่มีค่าในทั้งสอง token หน้า Home จะแสดง `—`
+หน้าพอร์ทัล อ่านชื่อ นามสกุล และอีเมลจาก token ที่ Keycloak ออกให้แอป โดยใช้ ID token เป็นหลักและ Access token เป็นค่าสำรอง ถ้าไม่มีค่าในทั้งสอง token หน้าพอร์ทัล จะแสดง `—`
 
-**Department** มาจาก Microsoft Graph `/me?$select=department` ตอนเข้าสู่ระบบด้วย Microsoft ให้เปิด **Store token in session** ใน Microsoft provider และตั้ง **Allow retrieve external tokens** ให้ login client โดยอนุญาต alias `microsoft` เมื่อไม่มีค่า หรือ Graph ตอบผิดพลาด หน้า Home จะแสดง `-` และผู้ใช้ยังเข้าสู่ระบบได้ [Microsoft Graph Get user](https://learn.microsoft.com/graph/api/user-get)
+**Department** มาจาก Microsoft Graph `/me?$select=department` ตอนเข้าสู่ระบบด้วย Microsoft ให้เปิด **Store token in session** ใน Microsoft provider และตั้ง **Allow retrieve external tokens** ให้ login client โดยอนุญาต alias `microsoft` เมื่อไม่มีค่า หรือ Graph ตอบผิดพลาด หน้าพอร์ทัล จะแสดง `-` และผู้ใช้ยังเข้าสู่ระบบได้ [Microsoft Graph Get user](https://learn.microsoft.com/graph/api/user-get)
 
 **สถานะการแมป `userType`** Compose เปิด Identity Brokering API V2 แล้ว ส่วนการอ่าน `userType` จาก Graph และ assign `entra-member` หรือ `entra-guest` ยังเป็นงานที่จะเพิ่มใน backend [คู่มือ Identity Brokering API V2](https://www.keycloak.org/docs/26.8.2/server_development/#_identity_broker_token_retrieval)
 
@@ -175,9 +196,9 @@ curl -fsS http://localhost:8080/realms/my-company/.well-known/openid-configurati
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Backend เปิดแล้วหยุดที่ discovery                            | ตรวจว่า container พร้อมรับคำขอและ `KEYCLOAK_ISSUER` ตรง realm ต้องเปิด discovery URL ได้ก่อน backend จะเริ่ม listen                                                                                               |
 | Keycloak ขึ้น `invalid_redirect_uri`                         | เปรียบเทียบ URL ในคำขอกับ **Valid redirect URIs** หรือ **Valid post logout redirect URIs** ของ login client ให้พอร์ตและ path ตรงกัน                                                                               |
-| หน้า Home วนกลับ Login หรือ `/api/me` ตอบ `401` หลังล็อกอิน  | ตรวจว่าเบราว์เซอร์ได้รับและส่ง `keycloak.sid`, ใช้ hostname เดียวกันใน local, เปิด React จาก origin ที่ตรงกับ `FRONTEND_URL` และใช้ HTTPS เมื่อเปิด production secure cookie                                      |
-| Callback กลับหน้า Home หรือขึ้นข้อผิดพลาดหลังเปิดหลายแท็บ    | ถ้าข้อมูล OIDC ในเซสชันหาย โค้ดจะ redirect ไป Home เพื่อเริ่มใหม่ ถ้าแท็บอื่นเริ่ม Login หรือ Register ใหม่ ค่า PKCE, state และ nonce รอบก่อนอาจถูกเขียนทับ ลองเริ่ม flow ใหม่ในแท็บเดียว                         |
-| สมัครเสร็จแล้วเข้า Home ทันที                                | ตรวจ **Login theme** ของ login client และเอาเมาส์ชี้ **Register** บนหน้า Keycloak ลิงก์ควรชี้ไป `/auth/register` ของ backend ถ้าธีมไม่ขึ้นในรายการให้รัน `docker compose up -d keycloak` แล้วรีเฟรช Admin Console |
+| หน้าพอร์ทัล วนกลับ Login หรือ `/api/me` ตอบ `401` หลังล็อกอิน  | ตรวจว่าเบราว์เซอร์ได้รับและส่ง `keycloak.sid`, ใช้ hostname เดียวกันใน local, เปิด React จาก origin ที่ตรงกับ `FRONTEND_URL` และใช้ HTTPS เมื่อเปิด production secure cookie                                      |
+| Callback กลับหน้าพอร์ทัล หรือขึ้นข้อผิดพลาดหลังเปิดหลายแท็บ    | ถ้าข้อมูล OIDC ในเซสชันหาย โค้ดจะ redirect ไปหน้าพอร์ทัล เพื่อเริ่มใหม่ ถ้าแท็บอื่นเริ่ม Login หรือ Register ใหม่ ค่า PKCE, state และ nonce รอบก่อนอาจถูกเขียนทับ ลองเริ่ม flow ใหม่ในแท็บเดียว                         |
+| สมัครเสร็จแล้วเข้าพอร์ทัล ทันที                                | ตรวจ **Login theme** ของ login client และเอาเมาส์ชี้ **Register** บนหน้า Keycloak ลิงก์ควรชี้ไป `/auth/register` ของ backend ถ้าธีมไม่ขึ้นในรายการให้รัน `docker compose up -d keycloak` แล้วรีเฟรช Admin Console |
 | Back to Login แล้วล็อกอินสำเร็จแต่กลับหน้า Login อีกครั้ง    | ลิงก์ Back to Login บนธีมยังใช้ปลายทางเดิมของ Keycloak หากกลับมาในรอบสมัครเดิม backend อาจยังอ่าน `registering=true` เปิดแอปใหม่เพื่อเริ่มรอบ `/auth/login` แล้วทดสอบซ้ำ                                          |
 | ปุ่ม Google ไม่ขึ้น หรือ Google ขึ้น `redirect_uri_mismatch` | ตรวจ alias `google`, สถานะ provider, ธีม `app-registration` และ Authorized redirect URI ใน Google ให้ตรงกับที่ Keycloak แสดง                                                                                      |
 | ปุ่ม Microsoft ไม่ขึ้นหรือไม่เปิดหน้าเลือกบัญชี | ตรวจ alias `microsoft`, สถานะ provider และธีม `app-registration` ลิงก์ควรผ่าน `/auth/login/microsoft` หรือ `/auth/register/microsoft` |
@@ -187,7 +208,6 @@ curl -fsS http://localhost:8080/realms/my-company/.well-known/openid-configurati
 | ผู้ใช้มองไม่เห็นส่วน Users หรือ API ตอบ `403`                | ตรวจว่า account ของคนที่ล็อกอินได้ **Realm Role `admin`** จาก realm ของแอป แล้วออกและเข้าสู่ระบบใหม่ ตรวจ `isAdmin` ใน response ของ `/api/me`                                                                     |
 | Role ไม่ขึ้น หรือชื่อ Role หายบางตัว                         | ตรวจว่า Role อยู่ใน token ของ login client และดูรายการที่ `userForResponse()` กรองออก ถ้าเพิ่ง assign ให้ล็อกอินใหม่                                                                                              |
 | บันทึกชื่อหรือสร้างผู้ใช้แล้วได้ `400` หรือ `409`            | `400` ให้ตรวจเงื่อนไขฟอร์ม กฎ User Profile และ Password Policy ใน realm ส่วน `409` ให้ตรวจชื่อผู้ใช้หรืออีเมลที่ซ้ำตาม operation                                                                                  |
-| ปุ่ม Log Access Token ตอบ `409`                              | เซสชันเดิมอาจไม่มี token หรือ Access token หมดอายุ ให้ออกจากระบบแล้วเข้าระบบใหม่                                                                                                                                  |
 
 ### ตรวจหลังแก้โค้ดหรือตั้งค่า
 
@@ -199,7 +219,6 @@ docker compose config --quiet
 ```
 
 1. ใช้หน้าต่างไม่ระบุตัวตนทดสอบเปิดแอป ล็อกอิน และ Logout ตรวจว่ากลับไปหน้า Login ของ Keycloak
-2. สมัครบัญชีทดสอบผ่านฟอร์ม, Google และ Microsoft แล้วตรวจว่ากลับหน้า Login ก่อนเข้าสู่ระบบเอง สำหรับ Microsoft ให้ตรวจว่ามีหน้าเลือกบัญชีและโปรไฟล์บน Home ตรงกับข้อมูลที่ Keycloak ส่งมา
-3. ล็อกอินด้วยบัญชีทั่วไป แก้โปรไฟล์ แล้วออกและเข้าใหม่เพื่อตรวจว่าค่าคงอยู่ ตรวจว่า API จัดการผู้ใช้ตอบ `403` สำหรับบัญชีนี้
-4. ล็อกอินด้วยบัญชีที่มี Realm Role `admin` ตรวจรายการ เพิ่มบัญชีทดสอบ และลบบัญชีทดสอบที่เพิ่งสร้าง
-5. กด **Log Access Token & JWT** แล้วตรวจ Console ว่ามี token และ decoded payload ของบัญชีที่ล็อกอิน
+2. สมัครบัญชีทดสอบผ่านฟอร์ม, Google และ Microsoft แล้วตรวจว่ากลับหน้า Login ก่อนเข้าสู่ระบบเอง สำหรับ Microsoft ให้ตรวจว่ามีหน้าเลือกบัญชีและโปรไฟล์บนหน้า Patient ตรงกับข้อมูลที่ Keycloak ส่งมา
+3. ล็อกอินด้วยบัญชี Patient แก้โปรไฟล์ แล้วออกและเข้าใหม่เพื่อตรวจว่าค่าคงอยู่ ตรวจว่า API จัดการผู้ใช้ตอบ `403` สำหรับบัญชีนี้
+4. ล็อกอินด้วยบัญชีที่มี Realm Role `admin` ตรวจรายการ เพิ่มบัญชีทดสอบ และลบบัญชีทดสอบที่เพิ่งสร้าง และตรวจ Audit log
