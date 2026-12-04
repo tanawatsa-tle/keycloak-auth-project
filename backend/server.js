@@ -1,15 +1,23 @@
-
-import express from "express";
+import "reflect-metadata";
+import { Module } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
+import { HttpErrorFilter, defineController } from "./http-controller.js";
 import session from "express-session";
-import cors from "cors";
 import dotenv from "dotenv";
 import * as oidc from "openid-client";
-import { externalPatientsRouter } from "./external-patients.js";
+import { externalPatientsController } from "./external-patients.js";
 import { recordPatientView, recentPatientViews } from "./patient-view-log.js";
+import { auditFilters, auditPage, auditPageSize } from "./audit-log.js";
+import { hospitalController, hospitalStore } from "./hospital.js";
 
 dotenv.config();
 
-const app = express();
+const health = defineController("Health");
+const auth = defineController("Auth");
+const profile = defineController("Profile");
+const care = defineController("Care", { security: "session" });
+const admin = defineController("Admin", { security: "session" });
 
 // Environment configuration
 const PORT = process.env.PORT || 3001;
@@ -44,32 +52,20 @@ for (const key of requiredEnv) {
   }
 }
 
-// Middleware
-app.use(express.json());
-
-app.use(
-  cors({
-    origin: FRONTEND_URL,
-    credentials: true,
-  })
-);
-
-// Session configuration
-app.use(
-  session({
-    name: "keycloak.sid",
-    secret: process.env.SESSION_SECRET,
-    resave: false,
-    saveUninitialized: false,
-
-    cookie: {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: "lax",
-      maxAge: 60 * 60 * 1000,
-    },
-  })
-);
+const sessionStore = new session.MemoryStore();
+const sessionMiddleware = session({
+  store: sessionStore,
+  name: "keycloak.sid",
+  secret: process.env.SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+    maxAge: 60 * 60 * 1000,
+  },
+});
 
 // Helper: Save session
 function saveSession(req) {
@@ -93,35 +89,35 @@ function readAccessTokenClaims(accessToken) {
   }
 }
 
-async function getMicrosoftDepartment(accessToken) {
-  const brokerUrl = KEYCLOAK_ISSUER.replace(/\/$/, "") + "/broker/microsoft/token";
-  const options = { redirect: "error", signal: AbortSignal.timeout(5000) };
-
-  try {
-    const broker = await fetch(brokerUrl, {
-      ...options,
-      method: "POST",
-      body: new URLSearchParams({
-        client_id: CLIENT_ID,
-        client_secret: CLIENT_SECRET,
-        token: accessToken,
-      }),
-    });
-    if (!broker.ok) throw new Error(`Keycloak broker HTTP ${broker.status}`);
-    const { access_token: microsoftToken } = await broker.json();
-    if (!microsoftToken) throw new Error("Microsoft access token missing");
-
-    const response = await fetch("https://graph.microsoft.com/v1.0/me?$select=department", {
-      ...options,
-      headers: { Authorization: `Bearer ${microsoftToken}` },
-    });
-    if (!response.ok) throw new Error(`Microsoft Graph HTTP ${response.status}`);
-    const { department } = await response.json();
-    return typeof department === "string" ? department.trim() || null : null;
-  } catch (error) {
-    console.warn("Could not read Microsoft department:", error.message);
-    return null;
+function applyTokens(session, tokens, claims = {}) {
+  const access = readAccessTokenClaims(tokens.access_token);
+  const id = claims.sub ?? access.sub;
+  if (!id || (access.sub && access.sub !== id) || (session.user && session.user.id !== id)) {
+    throw new Error("Token subject mismatch");
   }
+  const claim = (key) => claims[key] ?? access[key];
+  const realmRoles = [...new Set([claims, access].flatMap((token) => token.realm_access?.roles ?? [])
+    .filter((role) => typeof role === "string"))];
+  const portalRoles = realmRoles.map(normalizeRole);
+  const staffId = Number(claim("staff_id"));
+  const patientId = claim("patient_id");
+  session.user = {
+    id,
+    username: claim("preferred_username") ?? session.user?.username,
+    name: claim("name") ?? session.user?.name,
+    firstName: claim("given_name") ?? session.user?.firstName,
+    lastName: claim("family_name") ?? session.user?.lastName,
+    email: claim("email") ?? session.user?.email,
+    department: claim("department") ?? null,
+    roles: realmRoles,
+    realmRoles: [...new Set(portalRoles)],
+    isAdmin: portalRoles.includes("admin"),
+    staffId: Number.isInteger(staffId) && staffId > 0 && staffId <= 2147483647 ? staffId : null,
+    patientId: typeof patientId === "string" && patientId.length <= 20 ? patientId : null,
+  };
+  session.idToken = tokens.id_token ?? session.idToken;
+  session.accessToken = tokens.access_token;
+  session.refreshToken = tokens.refresh_token ?? session.refreshToken;
 }
 
 function keycloakLogoutUrl(idToken) {
@@ -143,8 +139,11 @@ function requireAuth(req, res, next) {
   next();
 }
 
+const hospital = hospitalStore(process.env.HOSPITAL_DATABASE_URL);
+const hospitalRoutes = hospitalController(hospital, requireAuth);
+
 const hiddenRoles = new Set([
-  "default-roles-my-company",
+  "default-roles-my-hospital",
   "offline_access",
   "uma_authorization",
   "manage-account",
@@ -155,6 +154,7 @@ const hiddenRoles = new Set([
 function dashboardRole(user) {
   if (user.isAdmin) return "admin";
   if (user.realmRoles?.includes("doctor")) return "doctor";
+  if (user.realmRoles?.includes("nurse")) return "nurse";
   if (user.realmRoles?.includes("patient")) return "patient";
   return null;
 }
@@ -225,25 +225,6 @@ async function listKeycloakEntries(path, accessToken, query) {
   }
 }
 
-async function listGroupHierarchy(accessToken) {
-  const roots = await listKeycloakEntries("/groups", accessToken, { populateHierarchy: false });
-  const hierarchy = new Map();
-  const pending = roots.map((group) => ({ group, parent: null }));
-  while (pending.length) {
-    const { group, parent } = pending.pop();
-    const ward = /^Ward\s+\S/i.test(group.name) ? group : parent?.ward;
-    let assignment;
-    if (ward && ward === parent?.ward) {
-      assignment = /^(assign|assignment)$/i.test(parent.group.name) ? group : parent.assignment;
-    }
-    const entry = { group, ward, assignment };
-    hierarchy.set(group.id, entry);
-    const children = await listKeycloakEntries(`/groups/${encodeURIComponent(group.id)}/children`, accessToken);
-    for (const child of children) pending.push({ group: child, parent: entry });
-  }
-  return hierarchy;
-}
-
 async function effectiveRealmRoles(id, accessToken) {
   // Effective mappings include roles inherited through groups and composites.
   const response = await keycloakUsers(`/${encodeURIComponent(id)}/role-mappings/realm/composite`, { accessToken });
@@ -268,11 +249,11 @@ async function findExternalPatient(accountId) {
   return roles.includes("patient") ? account : null;
 }
 
-app.use("/api/his", externalPatientsRouter({
+const his = externalPatientsController({
   issuer: KEYCLOAK_ISSUER,
   audience: process.env.KEYCLOAK_HIS_AUDIENCE || "his-api",
   clientId: process.env.KEYCLOAK_HIS_CLIENT_ID || "external-lab",
-}, findExternalPatient));
+}, findExternalPatient);
 
 async function listRolesForUsers(users, accessToken) {
   const results = [];
@@ -284,173 +265,63 @@ async function listRolesForUsers(users, accessToken) {
   return results;
 }
 
-async function countCareRoles(accessToken) {
-  const counts = { doctors: 0, patients: 0 };
-  for (let first = 0; ; first += keycloakPageSize) {
-    const users = await readKeycloakPage("/users", accessToken, first, { briefRepresentation: true });
-    const rolesByUser = await listRolesForUsers(users, accessToken);
-    for (const roles of rolesByUser) {
-      if (roles.includes("doctor")) counts.doctors++;
-      if (roles.includes("patient")) counts.patients++;
-    }
-    if (users.length < keycloakPageSize) return counts;
-  }
-}
-
-function accountDoctorNumber(account) {
-  const values = account.attributes?.accountId;
-  if (!Array.isArray(values) || values.length !== 1) return null;
-  return values[0]?.match(/^DOC-0*([1-9]\d*)$/i)?.[1] ?? null;
-}
-
-function assignmentDoctorNumber(assignment) {
-  return assignment?.name.match(/^(?:(?:doctor|doc)[ -]?)?0*([1-9]\d*)$/i)?.[1] ?? null;
-}
-
-async function listCareMembers(user, role, accessToken) {
-  const memberships = await listKeycloakEntries(`/users/${encodeURIComponent(user.id)}/groups`, accessToken);
-  const hierarchy = memberships.length ? await listGroupHierarchy(accessToken) : new Map();
-  const wards = new Map();
-  const assignedNumbersByWard = new Map();
-  for (const { id } of memberships) {
-    const membership = hierarchy.get(id);
-    if (!membership?.ward) continue;
-    const { ward, assignment } = membership;
-    wards.set(ward.id, ward.name);
-    const number = assignmentDoctorNumber(assignment);
-    if (number) {
-      const numbers = assignedNumbersByWard.get(ward.id) ?? new Set();
-      numbers.add(number);
-      assignedNumbersByWard.set(ward.id, numbers);
-    }
-  }
-
-  let doctorNumber = null;
-  if (role === "doctor" && wards.size) {
-    const profile = await keycloakUsers(`/${encodeURIComponent(user.id)}`, { accessToken });
-    if (!profile.ok) {
-      throw Object.assign(new Error("Could not read the doctor account ID from Keycloak."), { status: 502 });
-    }
-    doctorNumber = accountDoctorNumber(await profile.json());
-  }
-
-  const membersById = new Map();
-  for (const { group, ward, assignment } of hierarchy.values()) {
-    if (!ward || !wards.has(ward.id)) continue;
-    const assignedNumbers = assignedNumbersByWard.get(ward.id);
-    if (role === "doctor") {
-      if (!doctorNumber || assignmentDoctorNumber(assignment) !== doctorNumber) continue;
-    } else if (!assignedNumbers?.size) {
-      continue;
-    }
-    const members = await listKeycloakEntries(`/groups/${encodeURIComponent(group.id)}/members`, accessToken, {
-      briefRepresentation: role === "doctor",
-    });
-    for (const member of members) {
-      if (member.id === user.id) continue;
-      if (role === "patient" && !assignedNumbers.has(accountDoctorNumber(member))) continue;
-      const entry = membersById.get(member.id) ?? {
-        id: member.id,
-        name: [member.firstName, member.lastName].filter(Boolean).join(" ") || member.username,
-        wards: new Set(),
-      };
-      entry.wards.add(ward.name);
-      membersById.set(member.id, entry);
-    }
-  }
-
-  const members = [...membersById.values()];
-  const rolesByMember = await listRolesForUsers(members, accessToken);
-  const targetRole = role === "patient" ? "doctor" : "patient";
-  const matchingMembers = members.filter((_, index) => rolesByMember[index].includes(targetRole))
-    .map((member) => ({ ...member, wards: [...member.wards] }));
-  return { wardNames: [...new Set(wards.values())], matchingMembers };
-}
-
-app.get("/api/care", requireAuth, async (req, res) => {
+care.get("/api/care", requireAuth, async (req, res) => {
   const user = req.session.user;
   const role = dashboardRole(user);
-  if (role !== "patient" && role !== "doctor") {
-    return res.status(403).json({ message: "A patient or doctor realm role is required." });
+  if (!["patient", "doctor", "nurse"].includes(role)) {
+    return res.status(403).json({ message: "A patient, doctor, or nurse realm role is required." });
   }
-
-  const accessToken = await keycloakAdminToken();
-  const { wardNames, matchingMembers } = await listCareMembers(user, role, accessToken);
   res.set("Cache-Control", "no-store");
-  if (role === "patient") {
-    return res.json({ wards: wardNames, doctors: matchingMembers });
-  }
-  res.json({ patients: matchingMembers });
+  res.json(await hospital.care(user, role));
 });
 
-app.post("/api/care/patients/:id/view", requireAuth, async (req, res) => {
-  const doctor = req.session.user;
-  if (dashboardRole(doctor) !== "doctor") {
-    return res.status(403).json({ message: "Only doctors can open patient details." });
+care.post("/api/care/patients/:id/view", requireAuth, async (req, res) => {
+  const user = req.session.user;
+  const role = dashboardRole(user);
+  if (role !== "doctor" && role !== "nurse") {
+    return res.status(403).json({ message: "Only doctors and nurses can open patient details." });
   }
   if (!req.is("application/json")) {
     return res.status(415).json({ message: "A JSON request is required." });
   }
-
-  const accessToken = await keycloakAdminToken();
-  if (!(await effectiveRealmRoles(doctor.id, accessToken)).includes("doctor")) {
-    return res.status(403).json({ message: "Only doctors can open patient details." });
-  }
-  const { matchingMembers } = await listCareMembers(doctor, "doctor", accessToken);
-  const assigned = matchingMembers.find(({ id }) => id === req.params.id);
-  if (!assigned) return res.status(404).json({ message: "Patient not found in your assignments." });
-
-  const profile = await keycloakUsers(`/${encodeURIComponent(assigned.id)}`, { accessToken });
-  if (profile.status === 404) return res.status(404).json({ message: "Patient profile is unavailable." });
-  if (!profile.ok) return res.status(502).json({ message: "Could not read the patient profile." });
-  const { firstName, lastName, email, attributes } = await profile.json();
-  const patient = { id: assigned.id, wards: assigned.wards, firstName, lastName, email, accountId: attributes?.accountId?.[0] };
-
-  recordPatientView(doctor, patient);
+  const { patients } = await hospital.care(user, role, req.params.id);
+  const patient = patients[0];
+  if (!patient) return res.status(404).json({ message: "Patient not found in your assignments." });
+  recordPatientView(user, patient);
   res.set("Cache-Control", "no-store");
   res.json(patient);
 });
 
-app.get("/api/admin/summary", requireAuth, requireAdmin, async (req, res) => {
-  const accessToken = await keycloakAdminToken();
-  const [total, counts, hierarchy] = await Promise.all([
-    keycloakUsers("/count", { accessToken }),
-    countCareRoles(accessToken),
-    listGroupHierarchy(accessToken),
-  ]);
-  if (!total.ok) return res.status(502).json({ message: "Keycloak could not count users." });
+admin.get("/api/admin/summary", requireAuth, requireAdmin, async (req, res) => {
   res.set("Cache-Control", "no-store");
-  const wards = [...hierarchy.values()].filter(({ group, ward }) => group.id === ward?.id).length;
-  res.json({ total: await total.json(), ...counts, wards });
+  res.json(await hospital.summary());
 });
 
-app.get("/api/admin/audit", requireAuth, requireAdmin, async (req, res) => {
-  const response = await keycloakAdmin("/admin-events", { query: { max: 25, direction: "desc" } });
-  if (!response.ok) {
-    return res.status(502).json({ message: "Could not read audit events. Check Keycloak event permissions." });
+admin.get("/api/admin/audit", requireAuth, requireAdmin, async (req, res) => {
+  const first = Number(req.query.first ?? 0);
+  const { filter = "all", search = "" } = req.query;
+  if (!Number.isSafeInteger(first + auditPageSize * 5) || first < 0 || first % auditPageSize !== 0 ||
+      !auditFilters.has(filter) || typeof search !== "string" || search.length > 200) {
+    return res.status(400).json({ message: "Invalid audit filters or page." });
   }
-  const events = await response.json();
+  let token;
+  const result = await auditPage({
+    first, filter, search: search.trim(), clientId: CLIENT_ID, loadViews: recentPatientViews,
+    loadKeycloak: async (path, query) => {
+      token ??= keycloakAdminToken();
+      const response = await keycloakAdmin(path, { query, accessToken: await token });
+      if (!response.ok) {
+        throw Object.assign(new Error("Could not read audit events. Check Keycloak event permissions."), { status: 502 });
+      }
+      return response.json();
+    },
+  });
   res.set("Cache-Control", "no-store");
-  res.json(events.map(({ time, operationType, resourceType, resourcePath, authDetails, error }) => ({
-    time, operationType, resourceType, resourcePath, actor: authDetails?.clientId, error: Boolean(error),
-  })));
-});
-
-app.get("/api/admin/user-events", requireAuth, requireAdmin, async (req, res) => {
-  const response = await keycloakAdmin("/events", { query: { max: 25, direction: "desc" } });
-  if (!response.ok) {
-    return res.status(502).json({ message: "Could not read user events. Check Keycloak event permissions." });
-  }
-  const events = (await response.json()).map(({ time, type, userId, clientId, details, error }) => ({
-    time, type, account: details?.username || userId, clientId, error: Boolean(error),
-  }));
-  const patientViews = recentPatientViews(25).map((event) => ({ ...event, clientId: CLIENT_ID, error: false }));
-  res.set("Cache-Control", "no-store");
-  res.json([...patientViews, ...events].sort((a, b) => b.time - a.time).slice(0, 25));
+  res.json(result);
 });
 
 // Health check
-app.get("/health", (req, res) => {
+health.get("/health", (req, res) => {
   res.json({
     status: "OK",
     message: "Backend server is running",
@@ -461,151 +332,131 @@ app.get("/health", (req, res) => {
 // 1. LOGIN
 // ==========================================
 
-app.get([
+auth.get([
   "/auth/login",
   "/auth/login/microsoft",
   "/auth/register",
   "/auth/register/google",
   "/auth/register/microsoft",
-], async (req, res, next) => {
-  try {
-    const microsoftSignup = req.path === "/auth/register/microsoft";
-    const microsoftAuth = req.path === "/auth/login/microsoft" || microsoftSignup;
-    const googleSignup = req.path === "/auth/register/google";
-    const formSignup = req.path === "/auth/register";
-    const registering = formSignup || googleSignup || microsoftSignup;
-    const codeVerifier = oidc.randomPKCECodeVerifier();
-    const codeChallenge =
-      await oidc.calculatePKCECodeChallenge(codeVerifier);
+], async (req, res) => {
+  const microsoftSignup = req.path === "/auth/register/microsoft";
+  const microsoftAuth = req.path === "/auth/login/microsoft" || microsoftSignup;
+  const googleSignup = req.path === "/auth/register/google";
+  const formSignup = req.path === "/auth/register";
+  const registering = formSignup || googleSignup || microsoftSignup;
+  const codeVerifier = oidc.randomPKCECodeVerifier();
+  const codeChallenge =
+    await oidc.calculatePKCECodeChallenge(codeVerifier);
 
-    const state = oidc.randomState();
-    const nonce = oidc.randomNonce();
+  const state = oidc.randomState();
+  const nonce = oidc.randomNonce();
 
-    // Store temporary authentication data
-    req.session.codeVerifier = codeVerifier;
-    req.session.state = state;
-    req.session.nonce = nonce;
-    req.session.registering = registering;
-    req.session.microsoftAuth = microsoftAuth;
+  // Store temporary authentication data
+  req.session.codeVerifier = codeVerifier;
+  req.session.state = state;
+  req.session.nonce = nonce;
+  req.session.registering = registering;
 
-    await saveSession(req);
+  await saveSession(req);
 
-    // Create Keycloak login URL
-    const signupParams = googleSignup
-      ? { kc_idp_hint: "google", prompt: "login" }
-      : formSignup ? { prompt: "create" } : {};
-    const loginUrl = oidc.buildAuthorizationUrl(oidcConfig, {
-      redirect_uri: `${BACKEND_URL}/auth/callback`,
-      response_type: "code",
-      scope: "openid profile email",
-      code_challenge: codeChallenge,
-      code_challenge_method: "S256",
-      state,
-      nonce,
-      ...signupParams,
-      ...(microsoftAuth && {
-        kc_idp_hint: "microsoft",
-        prompt: "select_account",
-        max_age: "0",
-      }),
-    });
+  // Create Keycloak login URL
+  const signupParams = googleSignup
+    ? { kc_idp_hint: "google", prompt: "login" }
+    : formSignup ? { prompt: "create" } : {};
+  const loginUrl = oidc.buildAuthorizationUrl(oidcConfig, {
+    redirect_uri: `${BACKEND_URL}/auth/callback`,
+    response_type: "code",
+    scope: "openid profile email",
+    code_challenge: codeChallenge,
+    code_challenge_method: "S256",
+    state,
+    nonce,
+    ...signupParams,
+    ...(microsoftAuth && {
+      kc_idp_hint: "microsoft",
+      prompt: "select_account",
+      max_age: "0",
+    }),
+  });
 
-    // Redirect browser to Keycloak
-    res.redirect(loginUrl.href);
-  } catch (error) {
-    next(error);
-  }
+  // Redirect browser to Keycloak
+  res.redirect(loginUrl.href);
 });
 
 // ==========================================
 // 2. KEYCLOAK CALLBACK
 // ==========================================
 
-app.get("/auth/callback", async (req, res, next) => {
-  try {
-    const { codeVerifier, state, nonce, registering, microsoftAuth } = req.session;
+auth.get("/auth/callback", async (req, res) => {
+  const { codeVerifier, state, nonce, registering } = req.session;
 
-    if (!codeVerifier || !state || !nonce) {
-      return res.redirect(FRONTEND_URL);
-    }
-
-    // Get callback URL
-    const currentUrl = new URL(
-      `${BACKEND_URL}${req.originalUrl}`
-    );
-
-    // Exchange authorization code for tokens
-    const tokens = await oidc.authorizationCodeGrant(
-      oidcConfig,
-      currentUrl,
-      {
-        pkceCodeVerifier: codeVerifier,
-        expectedState: state,
-        expectedNonce: nonce,
-      }
-    );
-
-    const claims = tokens.claims();
-
-    if (!claims) {
-      throw new Error("ID token claims not found");
-    }
-
-    // Regenerate session to prevent session fixation
-    await new Promise((resolve, reject) => {
-      req.session.regenerate((error) => {
-        if (error) reject(error);
-        else resolve();
-      });
-    });
-
-    if (registering) {
-      return res.redirect(keycloakLogoutUrl(tokens.id_token));
-    }
-
-    // Keycloak includes realm and client roles in the access token by default.
-    const accessClaims = readAccessTokenClaims(tokens.access_token);
-    const roles = [claims, accessClaims].flatMap((tokenClaims) => [
-      ...(tokenClaims.realm_access?.roles ?? []),
-      ...Object.values(tokenClaims.resource_access ?? {}).flatMap(
-        (client) => client.roles ?? []
-      ),
-    ]);
-
-    // Save logged-in user
-    req.session.user = {
-      id: claims.sub,
-      username: claims.preferred_username ?? accessClaims.preferred_username,
-      name: claims.name ?? accessClaims.name,
-      firstName: claims.given_name ?? accessClaims.given_name,
-      lastName: claims.family_name ?? accessClaims.family_name,
-      email: claims.email ?? accessClaims.email,
-      department: microsoftAuth ? await getMicrosoftDepartment(tokens.access_token) : null,
-      roles: [...new Set(roles)],
-      realmRoles: [...new Set([claims, accessClaims].flatMap((token) => token.realm_access?.roles ?? []))],
-      isAdmin: [claims, accessClaims].some((token) => token.realm_access?.roles?.includes("admin")),
-    };
-
-    // Keep ID token for Keycloak logout
-    req.session.idToken = tokens.id_token;
-    req.session.accessToken = tokens.access_token;
-
-    await saveSession(req);
-
-    console.log("User logged in:", req.session.user.username);
-
-    // Let React open the dashboard for the signed-in role.
-    res.redirect(FRONTEND_URL);
-  } catch (error) {
-    next(error);
+  if (!codeVerifier || !state || !nonce) {
+    return res.redirect(FRONTEND_URL);
   }
+
+  // Get callback URL
+  const currentUrl = new URL(
+    `${BACKEND_URL}${req.originalUrl}`
+  );
+
+  // Exchange authorization code for tokens
+  const tokens = await oidc.authorizationCodeGrant(
+    oidcConfig,
+    currentUrl,
+    {
+      pkceCodeVerifier: codeVerifier,
+      expectedState: state,
+      expectedNonce: nonce,
+    }
+  );
+
+  const claims = tokens.claims();
+
+  if (!claims) {
+    throw new Error("ID token claims not found");
+  }
+
+  // Regenerate session to prevent session fixation
+  await new Promise((resolve, reject) => {
+    req.session.regenerate((error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+
+  if (registering) {
+    return res.redirect(keycloakLogoutUrl(tokens.id_token));
+  }
+
+  applyTokens(req.session, tokens, claims);
+
+  await saveSession(req);
+
+  console.log("User logged in:", req.session.user.username);
+
+  // Let React open the dashboard for the signed-in role.
+  res.redirect(FRONTEND_URL);
 });
 
 // ==========================================
 // 3. CHECK LOGIN STATUS
 // ==========================================
 
-app.get("/api/me", (req, res) => {
+auth.post("/auth/refresh", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  if (!req.is("application/json")) return res.sendStatus(415);
+  if (!req.session.refreshToken) return res.status(401).json({ message: "Sign in again." });
+  try {
+    const tokens = await oidc.refreshTokenGrant(oidcConfig, req.session.refreshToken);
+    applyTokens(req.session, tokens, tokens.claims());
+    await saveSession(req);
+    res.json({ user: userForResponse(req.session.user) });
+  } catch {
+    res.status(401).json({ message: "Could not refresh your session. Sign in again." });
+  }
+});
+
+profile.get("/api/me", (req, res) => {
   if (!req.session.user) {
     return res.status(401).json({
       authenticated: false,
@@ -619,7 +470,7 @@ app.get("/api/me", (req, res) => {
   });
 });
 
-app.get("/api/me/access-token", requireAuth, (req, res) => {
+profile.get("/api/me/access-token", requireAuth, (req, res) => {
   res.set("Cache-Control", "no-store");
   const accessToken = req.session.accessToken;
   if (!accessToken) {
@@ -632,7 +483,7 @@ app.get("/api/me/access-token", requireAuth, (req, res) => {
   res.json({ accessToken, claims: Object.keys(claims).length ? claims : null });
 });
 
-app.put("/api/me/profile", requireAuth, async (req, res) => {
+profile.put("/api/me/profile", requireAuth, async (req, res) => {
   const { username, firstName, lastName } = req.body ?? {};
   if (
     typeof username !== "string" || !username.trim() || username.trim().length > 255 ||
@@ -677,33 +528,111 @@ app.put("/api/me/profile", requireAuth, async (req, res) => {
   res.json({ user: userForResponse(req.session.user) });
 });
 
-const assignableRealmRoles = new Set(["patient", "doctor", "admin"]);
+const assignableRealmRoles = new Set(["patient", "doctor", "nurse", "admin"]);
+const staffTypes = new Set(["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "PT", "WARD_CLERK", "REGISTRAR", "HR"]);
 
-app.get("/api/admin/users", requireAuth, requireAdmin, async (req, res) => {
+const normalizeRole = (role) => role.startsWith("ROLE_") ? role.slice(5).toLowerCase() : role;
+const validUserId = (id) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+const accountError = (message, status = 502) => Object.assign(new Error(message), { status });
+
+async function currentAdminToken(req) {
+  const token = await keycloakAdminToken();
+  const id = req.session.user.id;
+  const [roles, profile] = await Promise.all([
+    effectiveRealmRoles(id, token),
+    keycloakUsers(`/${encodeURIComponent(id)}`, { accessToken: token }),
+  ]);
+  if (!profile.ok || !(await profile.json()).enabled || !roles.map(normalizeRole).includes("admin")) {
+    throw accountError("An active admin account is required.", 403);
+  }
+  return token;
+}
+
+async function assignRoles(id, names, accessToken) {
+  const roles = await Promise.all(names.map(async (name) => {
+    const response = await keycloakAdmin(`/roles/${name}`, { accessToken });
+    if (response.status === 404) throw accountError(`Realm role ${name} is missing in Keycloak.`, 409);
+    if (!response.ok) throw accountError("Keycloak could not read the selected role.");
+    const { id, name: roleName } = await response.json();
+    return { id, name: roleName };
+  }));
+  const response = await keycloakUsers(`/${encodeURIComponent(id)}/role-mappings/realm`, {
+    accessToken, method: "POST", body: roles,
+  });
+  if (response.status === 404) throw accountError("User not found.", 404);
+  if (!response.ok) throw accountError("Keycloak could not assign the role.");
+}
+
+async function accountStatus(id, enabled, accessToken) {
+  await hospital.accountTransaction(async (db) => {
+    await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [id]);
+    await db.query("UPDATE hr.staff SET is_active = $2 WHERE keycloak_user_id = $1", [id, enabled]);
+    const { rowCount } = await db.query("SELECT 1 FROM emr.patients WHERE keycloak_user_id = $1", [id]);
+    if (rowCount) {
+      try {
+        await db.query("UPDATE emr.patients SET is_active = $2 WHERE keycloak_user_id = $1", [id, enabled]);
+      } catch (error) {
+        if (error.code === "42703") throw accountError("Apply the Prisma migrations before changing a linked patient account.", 409);
+        throw error;
+      }
+    }
+    const response = await keycloakUsers(`/${id}`, {
+      accessToken, method: "PUT", body: { enabled },
+    });
+    if (response.status === 404) throw accountError("User not found.", 404);
+    if (!response.ok) throw accountError("Keycloak could not update account status.");
+  });
+}
+
+admin.get("/api/admin/users", requireAuth, requireAdmin, async (req, res) => {
+  const pageSize = 20;
   const first = Number(req.query.first ?? 0);
   if (!Number.isSafeInteger(first) || first < 0) {
     return res.status(400).json({ message: "Invalid page offset." });
   }
   const accessToken = await keycloakAdminToken();
-  const response = await keycloakUsers("", { accessToken, query: { first, max: 21 } });
-  if (!response.ok) {
+  const [response, countResponse] = await Promise.all([
+    keycloakUsers("", { accessToken, query: { first, max: pageSize } }),
+    keycloakUsers("/count", { accessToken }),
+  ]);
+  if (!response.ok || !countResponse.ok) {
     return res.status(502).json({ message: "Keycloak could not list users." });
   }
+  const total = await countResponse.json();
   const users = await response.json();
-  const page = users.slice(0, 20);
-  const roles = await listRolesForUsers(page, accessToken);
+  const page = users.slice(0, pageSize);
+  const [roles, linkedAccounts] = await Promise.all([
+    listRolesForUsers(page, accessToken),
+    hospital.query(`
+      SELECT keycloak_user_id AS id, is_active IS TRUE AS active FROM hr.staff
+      WHERE keycloak_user_id::text = ANY($1::text[])
+      UNION ALL
+      SELECT keycloak_user_id AS id, coalesce((to_jsonb(p)->>'is_active')::boolean, TRUE)
+      FROM emr.patients p WHERE keycloak_user_id::text = ANY($1::text[])
+    `, [page.map(({ id }) => id)]),
+  ]);
+  const hospitalStatuses = new Map(linkedAccounts.map(({ id, active }) => [id, active]));
   res.set("Cache-Control", "no-store");
   res.json({
-    users: page.map(({ id, username, firstName, lastName, email }, index) => ({
-      id, username, firstName, lastName, email,
-      roles: roles[index].filter((role) => assignableRealmRoles.has(role)),
-    })),
-    hasNext: users.length > 20,
+    users: page.map(({ id, username, firstName, lastName, email, enabled }, index) => {
+      const hospitalActive = hospitalStatuses.get(id);
+      return {
+        id, username, firstName, lastName, email,
+        enabled: enabled && hospitalActive !== false,
+        linked: hospitalStatuses.has(id),
+        statusMismatch: hospitalStatuses.has(id) && hospitalActive !== enabled,
+        roles: [...new Set(roles[index].map(normalizeRole).filter((role) =>
+          assignableRealmRoles.has(role) || staffTypes.has(role.toUpperCase())))],
+      };
+    }),
+    pageSize,
+    hasNext: first + pageSize < total,
+    total,
   });
 });
 
-app.post("/api/admin/users", requireAuth, requireAdmin, async (req, res) => {
-  const { username, firstName, lastName, email, password } = req.body ?? {};
+admin.post("/api/admin/users", requireAuth, requireAdmin, async (req, res) => {
+  const { username, firstName, lastName, email, password, staffType = "", departmentId = "" } = req.body ?? {};
   const fields = [[username, 255], [firstName, 100], [lastName, 100], [email, 254]];
   if (
     fields.some(([value, max]) => typeof value !== "string" || !value.trim() || value.trim().length > max) ||
@@ -712,69 +641,130 @@ app.post("/api/admin/users", requireAuth, requireAdmin, async (req, res) => {
   ) {
     return res.status(400).json({ message: "Enter a username, first and last name, valid email, and temporary password." });
   }
-  const response = await keycloakUsers("", {
-    method: "POST",
-    body: {
-      username: username.trim(),
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      email: email.trim(),
-      enabled: true,
-      credentials: [{ type: "password", value: password, temporary: true }],
-    },
-  });
-  if (response.status === 409) {
-    return res.status(409).json({ message: "That username or email already exists." });
+  const deptId = Number(departmentId);
+  if (staffType && (!staffTypes.has(staffType) || !Number.isInteger(deptId) || deptId < 1 || deptId > 2147483647)) {
+    return res.status(400).json({ message: "Select a staff type and enter a valid department ID." });
   }
-  if (response.status === 400) {
-    return res.status(400).json({ message: "Keycloak rejected the account. Check the profile and password rules." });
+
+  const accessToken = await currentAdminToken(req);
+  const profile = {
+    username: username.trim(), firstName: firstName.trim(), lastName: lastName.trim(),
+    email: email.trim(), credentials: [{ type: "password", value: password, temporary: true }],
+  };
+  async function createKeycloakUser(extra) {
+    const response = await keycloakUsers("", { accessToken, method: "POST", body: { ...profile, ...extra } });
+    if (response.status === 409) throw accountError("That username or email already exists.", 409);
+    if (response.status === 400) throw accountError("Keycloak rejected the account. Check the profile and password rules.", 400);
+    if (!response.ok) throw accountError("Keycloak could not create the user.");
+    const id = response.headers.get("location")?.split("/").at(-1);
+    if (!id || !validUserId(id)) throw accountError("Keycloak did not return the new user ID.");
+    return id;
   }
-  if (!response.ok) {
-    return res.status(502).json({ message: "Keycloak could not create the user." });
+
+  if (!staffType) {
+    await createKeycloakUser({ enabled: true });
+    return res.status(201).json({ created: true });
   }
-  res.status(201).json({ created: true });
+
+  let id;
+  try {
+    await hospital.accountTransaction(async (db) => {
+      const { rows: [staff] } = await db.query(`
+        INSERT INTO hr.staff (dept_id, first_name_th, last_name_th, staff_type, is_active)
+        VALUES ($1, $2, $3, $4, FALSE) RETURNING staff_id
+      `, [deptId, profile.firstName, profile.lastName, staffType]);
+      id = await createKeycloakUser({
+        enabled: false,
+        attributes: { staff_id: [String(staff.staff_id)], dept_id: [String(deptId)] },
+      });
+      await assignRoles(id, ["ROLE_STAFF", `ROLE_${staffType}`], accessToken);
+      await db.query("UPDATE hr.staff SET keycloak_user_id = $2 WHERE staff_id = $1", [staff.staff_id, id]);
+    });
+  } catch (error) {
+    if (id) {
+      const cleanup = await keycloakUsers(`/${id}`, { accessToken, method: "DELETE" }).catch(() => null);
+      if (!cleanup || (!cleanup.ok && cleanup.status !== 404)) {
+        throw accountError("Staff creation failed. A disabled Keycloak account may need review.");
+      }
+    }
+    if (error.code === "23503") throw accountError("Department ID was not found.", 400);
+    throw error;
+  }
+
+  try {
+    await accountStatus(id, true, accessToken);
+    res.status(201).json({ created: true });
+  } catch {
+    res.status(201).json({ created: true, activationPending: true });
+  }
 });
 
-app.post("/api/admin/users/:id/roles", requireAuth, requireAdmin, async (req, res) => {
+admin.put("/api/admin/users/:id/status", requireAuth, requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const { enabled } = req.body ?? {};
+  if (!validUserId(id) || id === req.session.user.id || typeof enabled !== "boolean") {
+    return res.status(400).json({ message: "Select another user and a valid account status." });
+  }
+  await accountStatus(id, enabled, await currentAdminToken(req));
+  if (!enabled) {
+    const sessions = await new Promise((resolve, reject) => {
+      sessionStore.all((error, records) => error ? reject(error) : resolve(records));
+    });
+    await Promise.all(Object.entries(sessions)
+      .filter(([, activeSession]) => activeSession.user?.id === id)
+      .map(([sessionId]) => new Promise((resolve, reject) => {
+        sessionStore.destroy(sessionId, (error) => error ? reject(error) : resolve());
+      })));
+  }
+  res.json({ enabled });
+});
+
+admin.put("/api/admin/users/:id/password", requireAuth, requireAdmin, async (req, res) => {
+  const { id } = req.params;
+  const { password } = req.body ?? {};
+  if (!validUserId(id) || typeof password !== "string" || !password.trim() || password.length > 256) {
+    return res.status(400).json({ message: "Enter a valid temporary password." });
+  }
+  const response = await keycloakUsers(`/${id}/reset-password`, {
+    accessToken: await currentAdminToken(req), method: "PUT",
+    body: { type: "password", value: password, temporary: true },
+  });
+  if (response.status === 404) throw accountError("User not found.", 404);
+  if (response.status === 400) throw accountError("Keycloak rejected the password. Check the realm password rules.", 400);
+  if (!response.ok) throw accountError("Keycloak could not reset the password.");
+  res.json({ reset: true });
+});
+
+admin.post("/api/admin/users/:id/roles", requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   const { role } = req.body ?? {};
   if (!assignableRealmRoles.has(role)) {
-    return res.status(400).json({ message: "Select patient, doctor, or admin." });
+    return res.status(400).json({ message: "Select patient, doctor, nurse, or admin." });
   }
   if (!id || id === "." || id === ".." || id.includes("/") || id.includes("\\")) {
     return res.status(400).json({ message: "Invalid user ID." });
   }
 
-  const accessToken = await keycloakAdminToken();
-  const adminRoles = await effectiveRealmRoles(req.session.user.id, accessToken);
-  if (!adminRoles.includes("admin")) {
-    return res.status(403).json({ message: "The admin realm role is required." });
-  }
-
-  const userPath = `/${encodeURIComponent(id)}`;
-  const response = await keycloakAdmin(`/roles/${role}`, { accessToken });
-  if (response.status === 404) {
-    return res.status(409).json({ message: "This realm role is missing in Keycloak." });
-  }
-  if (!response.ok) return res.status(502).json({ message: "Keycloak could not read the selected role." });
-
-  const { id: roleId, name } = await response.json();
-  const assignment = await keycloakUsers(`${userPath}/role-mappings/realm`, {
-    accessToken,
-    method: "POST",
-    body: [{ id: roleId, name }],
-  });
-  if (assignment.status === 404) return res.status(404).json({ message: "User not found." });
-  if (!assignment.ok) return res.status(502).json({ message: "Keycloak could not assign the role." });
-  res.json({ role: name });
+  const accessToken = await currentAdminToken(req);
+  await assignRoles(id, [role], accessToken);
+  res.json({ role });
 });
 
-app.delete("/api/admin/users/:id", requireAuth, requireAdmin, async (req, res) => {
+admin.delete("/api/admin/users/:id", requireAuth, requireAdmin, async (req, res) => {
   const { id } = req.params;
   if (id === req.session.user.id || id === "." || id === ".." || /[\/\\]/.test(id)) {
     return res.status(400).json({ message: "Select another user to delete." });
   }
-  const response = await keycloakUsers(`/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!validUserId(id)) return res.status(400).json({ message: "Invalid user ID." });
+  const accessToken = await currentAdminToken(req);
+  const [linked] = await hospital.query(`
+    SELECT EXISTS (SELECT 1 FROM hr.staff WHERE keycloak_user_id = $1)
+        OR EXISTS (SELECT 1 FROM emr.patients WHERE keycloak_user_id = $1) AS linked
+  `, [id]);
+  if (linked.linked) {
+    return res.status(409).json({ message: "Suspend this linked account to preserve its hospital records." });
+  }
+  const response = await keycloakUsers(`/${id}`, { accessToken, method: "DELETE" });
   if (!response.ok && response.status !== 404) {
     return res.status(502).json({ message: "Keycloak could not delete the user." });
   }
@@ -785,67 +775,28 @@ app.delete("/api/admin/users/:id", requireAuth, requireAdmin, async (req, res) =
 // 5. LOGOUT
 // ==========================================
 
-app.get("/auth/logout", async (req, res, next) => {
-  try {
-    const idToken = req.session.idToken;
-
-    // Destroy local application session
-    req.session.destroy((error) => {
-      if (error) {
-        return next(error);
-      }
-
-      res.clearCookie("keycloak.sid", {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-      });
-
-      // If no ID token exists, return to login
-      if (!idToken) {
-        return res.redirect(`${BACKEND_URL}/auth/login`);
-      }
-
-      res.redirect(keycloakLogoutUrl(idToken));
-    });
-  } catch (error) {
-    next(error);
-  }
+auth.get("/auth/logout", async (req, res) => {
+  const idToken = req.session.idToken;
+  await new Promise((resolve, reject) => {
+    req.session.destroy((error) => error ? reject(error) : resolve());
+  });
+  res.clearCookie("keycloak.sid", {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "lax",
+  });
+  res.redirect(idToken ? keycloakLogoutUrl(idToken) : `${BACKEND_URL}/auth/login`);
 });
 
 // ==========================================
 // 6. LOGOUT CALLBACK
 // ==========================================
 
-app.get("/auth/logout/callback", (req, res) => {
+auth.get("/auth/logout/callback", (req, res) => {
   req.session.destroy(() => {
     res.clearCookie("keycloak.sid");
 
     res.redirect(`${BACKEND_URL}/auth/login`);
-  });
-});
-
-// ==========================================
-// 7. ERROR HANDLER
-// ==========================================
-
-app.use((error, req, res, next) => {
-  console.error("Server error:", error);
-
-  if (res.headersSent) {
-    return next(error);
-  }
-
-  if (error.status === 502) {
-    return res.status(502).json({ message: error.message });
-  }
-
-  if (error.status === 503) {
-    return res.status(503).json({ message: "Keycloak service account is unavailable." });
-  }
-
-  res.status(500).json({
-    message: "Something went wrong",
   });
 });
 
@@ -880,14 +831,27 @@ async function startServer() {
       }
     }
 
-    app.listen(PORT, () => {
-      console.log("--------------------------------");
-      console.log(`Backend: ${BACKEND_URL}`);
-      console.log(`Frontend: ${FRONTEND_URL}`);
-      console.log(`Keycloak: ${KEYCLOAK_ISSUER}`);
-      console.log("--------------------------------");
-      console.log("Server is ready!");
-    });
+    class AppModule {}
+    Module({
+      controllers: [health, auth, profile, care, admin, hospitalRoutes, his].map(({ controller }) => controller),
+    })(AppModule);
+
+    const app = await NestFactory.create(AppModule);
+    app.enableCors({ origin: FRONTEND_URL, credentials: true });
+    app.use(sessionMiddleware);
+    app.useGlobalFilters(new HttpErrorFilter());
+    app.enableShutdownHooks();
+
+    const swagger = new DocumentBuilder()
+      .setTitle("Hospital API")
+      .setVersion("1.0")
+      .addCookieAuth("keycloak.sid", { type: "apiKey", in: "cookie" }, "session")
+      .addBearerAuth({ type: "http", scheme: "bearer", bearerFormat: "JWT" }, "his")
+      .build();
+    SwaggerModule.setup("docs", app, () => SwaggerModule.createDocument(app, swagger));
+
+    await app.listen(PORT);
+    console.log(`Backend: ${BACKEND_URL} | Swagger: ${BACKEND_URL}/docs`);
   } catch (error) {
     console.error("Failed to initialize Keycloak:", error);
     process.exit(1);

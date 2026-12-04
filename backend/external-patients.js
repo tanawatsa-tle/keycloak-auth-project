@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { defineController } from "./http-controller.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 export function requirePatientRead({ issuer, audience, clientId }) {
@@ -36,9 +36,9 @@ export function requirePatientRead({ issuer, audience, clientId }) {
   };
 }
 
-export function externalPatientsRouter(config, findPatient) {
-  const router = Router();
-  router.get("/patients/:accountId", requirePatientRead(config), async (req, res) => {
+export function externalPatientsController(config, findPatient) {
+  const routes = defineController("HIS", { prefix: "/api/his", security: "his" });
+  routes.get("/patients/:accountId", requirePatientRead(config), async (req, res) => {
     const { accountId } = req.params;
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(accountId)) {
       return res.status(400).json({ message: "Invalid patient account ID." });
@@ -52,5 +52,5 @@ export function externalPatientsRouter(config, findPatient) {
       lastName: patient.lastName ?? null,
     });
   });
-  return router;
+  return routes;
 }

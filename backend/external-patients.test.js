@@ -1,31 +1,36 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { test } from "node:test";
-import express from "express";
+import { createServer } from "node:http";
+import { Module } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { externalPatientsRouter } from "./external-patients.js";
+import { externalPatientsController } from "./external-patients.js";
 
 test("HIS patient read accepts authorized access tokens and returns only the patient summary", async (t) => {
   const audience = "his-api";
   const clientId = "external-lab";
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const { privateKey: otherKey } = await generateKeyPair("RS256");
-  const app = express();
   const publicJwk = await exportJWK(publicKey);
-  app.get("/realm/protocol/openid-connect/certs", (_, res) => res.json({
-    keys: [{ ...publicJwk, kid: "fixture", alg: "RS256", use: "sig" }],
-  }));
-
-  const server = app.listen(0, "127.0.0.1");
-  t.after(() => server.close());
+  const server = createServer((_, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ keys: [{ ...publicJwk, kid: "fixture", alg: "RS256", use: "sig" }] }));
+  }).listen(0, "127.0.0.1");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, "listening");
-  const base = `http://127.0.0.1:${server.address().port}`;
-  const issuer = `${base}/realm`;
+  const issuer = `http://127.0.0.1:${server.address().port}/realm`;
   const lookups = [];
-  app.use("/api/his", externalPatientsRouter({ issuer, audience, clientId }, async (id) => {
+  const { controller } = externalPatientsController({ issuer, audience, clientId }, async (id) => {
     lookups.push(id);
     return id === "PAT-001" ? { firstName: "Test", lastName: "Patient", email: "internal@example.test" } : null;
-  }));
+  });
+  class TestModule {}
+  Module({ controllers: [controller] })(TestModule);
+  const app = await NestFactory.create(TestModule, { logger: false });
+  t.after(() => app.close());
+  await app.listen(0, "127.0.0.1");
+  const base = await app.getUrl();
 
   function token(overrides = {}, key = privateKey) {
     return new SignJWT({

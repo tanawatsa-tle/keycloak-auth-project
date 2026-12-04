@@ -19,22 +19,23 @@ function getDatabase() {
       patient_id TEXT NOT NULL,
       patient_account_id TEXT
     );
+    CREATE INDEX IF NOT EXISTS patient_views_time ON patient_views (time DESC, id DESC);
   `);
   database = db;
   return database;
 }
 
-export function recordPatientView(doctor, patient) {
+export function recordPatientView(staff, patient) {
   getDatabase().prepare(`
     INSERT INTO patient_views (time, doctor_id, doctor_login, patient_id, patient_account_id)
     VALUES (?, ?, ?, ?, ?)
-  `).run(Date.now(), doctor.id, doctor.username ?? null, patient.id, patient.accountId ?? null);
+  `).run(Date.now(), staff.id, staff.username ?? null, patient.id, patient.accountId ?? null);
 }
 
-export function recentPatientViews(limit) {
+export function recentPatientViews(limit, first = 0) {
   return getDatabase().prepare(`
     SELECT time, 'VIEW_PATIENT_DETAILS' AS type, COALESCE(doctor_login, doctor_id) AS account,
            COALESCE(patient_account_id, patient_id) AS target
-    FROM patient_views ORDER BY id DESC LIMIT ?
-  `).all(limit);
+    FROM patient_views ORDER BY time DESC, id DESC LIMIT ? OFFSET ?
+  `).all(limit, first);
 }

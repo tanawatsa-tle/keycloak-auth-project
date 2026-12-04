@@ -1,0 +1,360 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("HOSPITAL_DATABASE_URL")
+  schemas  = ["emr", "facility", "hr", "master", "orders"]
+}
+
+model admission_care_team {
+  id           Int        @id @default(autoincrement())
+  admission_id String     @db.VarChar(20)
+  staff_id     Int
+  care_role    String     @db.VarChar(30)
+  assigned_at  DateTime?  @default(now()) @db.Timestamp(6)
+  is_active    Boolean?   @default(true)
+  admissions   admissions @relation(fields: [admission_id], references: [admission_id], onDelete: NoAction, onUpdate: NoAction)
+  staff        staff      @relation(fields: [staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("emr")
+}
+
+model admissions {
+  admission_id               String                       @id @db.VarChar(20)
+  visit_id                   String                       @unique @db.VarChar(20)
+  patient_id                 String                       @db.VarChar(20)
+  admit_datetime             DateTime?                    @default(now()) @db.Timestamp(6)
+  discharge_datetime         DateTime?                    @db.Timestamp(6)
+  status                     String?                      @default("ADMITTED") @db.VarChar(20)
+  admission_care_team        admission_care_team[]
+  patients                   patients                     @relation(fields: [patient_id], references: [patient_id], onDelete: NoAction, onUpdate: NoAction)
+  visits                     visits                       @relation(fields: [visit_id], references: [visit_id], onDelete: NoAction, onUpdate: NoAction)
+  bed_shift_assignments      bed_shift_assignments[]
+  bed_transfers              bed_transfers[]
+  clinical_notes             clinical_notes[]
+  visit_diagnoses            visit_diagnoses[]
+  vital_signs                vital_signs[]
+  clinical_orders            clinical_orders[]
+  medication_administrations medication_administrations[]
+
+  @@index([patient_id], map: "idx_admissions_patient")
+  @@schema("emr")
+}
+
+model bed_shift_assignments {
+  id             Int        @id @default(autoincrement())
+  shift_date     DateTime   @db.Date
+  shift_type     String     @db.VarChar(20)
+  bed_id         Int
+  admission_id   String     @db.VarChar(20)
+  nurse_staff_id Int
+  admissions     admissions @relation(fields: [admission_id], references: [admission_id], onDelete: NoAction, onUpdate: NoAction)
+  beds           beds       @relation(fields: [bed_id], references: [bed_id], onDelete: NoAction, onUpdate: NoAction)
+  staff          staff      @relation(fields: [nurse_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("emr")
+}
+
+model bed_transfers {
+  transfer_id          Int        @id @default(autoincrement())
+  admission_id         String     @db.VarChar(20)
+  bed_id               Int
+  check_in_time        DateTime?  @default(now()) @db.Timestamp(6)
+  check_out_time       DateTime?  @db.Timestamp(6)
+  recorded_by_staff_id Int?
+  admissions           admissions @relation(fields: [admission_id], references: [admission_id], onDelete: NoAction, onUpdate: NoAction)
+  beds                 beds       @relation(fields: [bed_id], references: [bed_id], onDelete: NoAction, onUpdate: NoAction)
+  staff                staff?     @relation(fields: [recorded_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("emr")
+}
+
+model clinical_notes {
+  note_id              Int         @id @default(autoincrement())
+  visit_id             String      @db.VarChar(20)
+  admission_id         String?     @db.VarChar(20)
+  recorded_by_staff_id Int
+  note_type            String      @db.VarChar(30)
+  subjective           String?
+  objective            String?
+  assessment           String?
+  plan                 String?
+  recorded_datetime    DateTime?   @default(now()) @db.Timestamp(6)
+  admissions           admissions? @relation(fields: [admission_id], references: [admission_id], onDelete: NoAction, onUpdate: NoAction)
+  staff                staff       @relation(fields: [recorded_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  visits               visits      @relation(fields: [visit_id], references: [visit_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("emr")
+}
+
+model patients {
+  patient_id       String       @id @db.VarChar(20)
+  keycloak_user_id String?      @unique @db.Uuid
+  national_id      String?      @unique @db.VarChar(13)
+  passport_no      String?      @db.VarChar(20)
+  title_th         String?      @db.VarChar(30)
+  first_name_th    String       @db.VarChar(100)
+  middle_name_th   String?      @db.VarChar(100)
+  last_name_th     String       @db.VarChar(100)
+  title_en         String?      @db.VarChar(20)
+  first_name_en    String?      @db.VarChar(100)
+  middle_name_en   String?      @db.VarChar(100)
+  last_name_en     String?      @db.VarChar(100)
+  dob              DateTime     @db.Date
+  gender           String       @db.VarChar(10)
+  blood_type       String?      @db.VarChar(5)
+  rh_factor        String?      @db.VarChar(10)
+  allergies        String?
+  phone_number     String?      @db.VarChar(20)
+  created_at       DateTime?    @default(now()) @db.Timestamp(6)
+  is_active        Boolean      @default(true)
+  admissions       admissions[]
+  visits           visits[]
+
+  @@index([first_name_en, last_name_en], map: "idx_patients_name_en")
+  @@index([first_name_th, last_name_th], map: "idx_patients_name_th")
+  @@schema("emr")
+}
+
+model visit_diagnoses {
+  diag_id               Int         @id @default(autoincrement())
+  visit_id              String      @db.VarChar(20)
+  admission_id          String?     @db.VarChar(20)
+  icd10_code            String      @db.VarChar(10)
+  diag_type             String?     @default("PRIMARY") @db.VarChar(20)
+  diagnosed_by_staff_id Int
+  diagnosed_datetime    DateTime?   @default(now()) @db.Timestamp(6)
+  admissions            admissions? @relation(fields: [admission_id], references: [admission_id], onDelete: NoAction, onUpdate: NoAction)
+  staff                 staff       @relation(fields: [diagnosed_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  icd10                 icd10       @relation(fields: [icd10_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
+  visits                visits      @relation(fields: [visit_id], references: [visit_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("emr")
+}
+
+model visits {
+  visit_id        String            @id @db.VarChar(20)
+  patient_id      String            @db.VarChar(20)
+  visit_type      String            @db.VarChar(20)
+  dept_id         Int?
+  doctor_staff_id Int?
+  visit_datetime  DateTime?         @default(now()) @db.Timestamp(6)
+  chief_complaint String?
+  status          String?           @default("WAITING") @db.VarChar(20)
+  admissions      admissions?
+  clinical_notes  clinical_notes[]
+  visit_diagnoses visit_diagnoses[]
+  departments     departments?      @relation(fields: [dept_id], references: [dept_id], onDelete: NoAction, onUpdate: NoAction)
+  staff           staff?            @relation(fields: [doctor_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  patients        patients          @relation(fields: [patient_id], references: [patient_id], onDelete: NoAction, onUpdate: NoAction)
+  vital_signs     vital_signs[]
+  clinical_orders clinical_orders[]
+
+  @@index([patient_id], map: "idx_visits_patient")
+  @@schema("emr")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model vital_signs {
+  vital_id             Int         @id @default(autoincrement())
+  visit_id             String      @db.VarChar(20)
+  admission_id         String?     @db.VarChar(20)
+  recorded_by_staff_id Int
+  temperature          Decimal?    @db.Decimal(4, 1)
+  blood_pressure_sys   Int?
+  blood_pressure_dia   Int?
+  pulse_rate           Int?
+  respiratory_rate     Int?
+  spo2                 Int?        @db.SmallInt
+  weight               Decimal?    @db.Decimal(5, 2)
+  height               Decimal?    @db.Decimal(5, 2)
+  pain_score           Int?        @db.SmallInt
+  pain_assessment_tool String?     @default("NRS") @db.VarChar(20)
+  recorded_datetime    DateTime?   @default(now()) @db.Timestamp(6)
+  admissions           admissions? @relation(fields: [admission_id], references: [admission_id], onDelete: NoAction, onUpdate: NoAction)
+  staff                staff       @relation(fields: [recorded_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  visits               visits      @relation(fields: [visit_id], references: [visit_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("emr")
+}
+
+model beds {
+  bed_id                Int                     @id @default(autoincrement())
+  room_id               Int
+  bed_number            String                  @db.VarChar(20)
+  status                String?                 @default("AVAILABLE") @db.VarChar(20)
+  bed_shift_assignments bed_shift_assignments[]
+  bed_transfers         bed_transfers[]
+  rooms                 rooms                   @relation(fields: [room_id], references: [room_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("facility")
+}
+
+model rooms {
+  room_id     Int     @id @default(autoincrement())
+  ward_id     Int
+  room_number String  @db.VarChar(20)
+  room_type   String  @db.VarChar(30)
+  daily_rate  Decimal @default(0.00) @db.Decimal(10, 2)
+  beds        beds[]
+  wards       wards   @relation(fields: [ward_id], references: [ward_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("facility")
+}
+
+model wards {
+  ward_id                Int                      @id @default(autoincrement())
+  dept_id                Int?
+  ward_name              String                   @db.VarChar(100)
+  ward_type              String                   @db.VarChar(20)
+  rooms                  rooms[]
+  departments            departments?             @relation(fields: [dept_id], references: [dept_id], onDelete: NoAction, onUpdate: NoAction)
+  ward_staff_assignments ward_staff_assignments[]
+  clinical_orders        clinical_orders[]
+
+  @@schema("facility")
+}
+
+model departments {
+  dept_id   Int      @id @default(autoincrement())
+  dept_name String   @db.VarChar(100)
+  visits    visits[]
+  wards     wards[]
+  staff     staff[]
+
+  @@schema("hr")
+}
+
+model staff {
+  staff_id                                                                              Int                          @id @default(autoincrement())
+  keycloak_user_id                                                                      String?                      @unique @db.Uuid
+  dept_id                                                                               Int?
+  title_th                                                                              String?                      @db.VarChar(30)
+  first_name_th                                                                         String                       @db.VarChar(100)
+  middle_name_th                                                                        String?                      @db.VarChar(100)
+  last_name_th                                                                          String                       @db.VarChar(100)
+  title_en                                                                              String?                      @db.VarChar(20)
+  first_name_en                                                                         String?                      @db.VarChar(100)
+  middle_name_en                                                                        String?                      @db.VarChar(100)
+  last_name_en                                                                          String?                      @db.VarChar(100)
+  staff_type                                                                            String                       @db.VarChar(30)
+  license_no                                                                            String?                      @db.VarChar(50)
+  phone_number                                                                          String?                      @db.VarChar(20)
+  is_active                                                                             Boolean?                     @default(true)
+  created_at                                                                            DateTime?                    @default(now()) @db.Timestamp(6)
+  admission_care_team                                                                   admission_care_team[]
+  bed_shift_assignments                                                                 bed_shift_assignments[]
+  bed_transfers                                                                         bed_transfers[]
+  clinical_notes                                                                        clinical_notes[]
+  visit_diagnoses                                                                       visit_diagnoses[]
+  visits                                                                                visits[]
+  vital_signs                                                                           vital_signs[]
+  departments                                                                           departments?                 @relation(fields: [dept_id], references: [dept_id], onDelete: NoAction, onUpdate: NoAction)
+  ward_staff_assignments                                                                ward_staff_assignments[]
+  clinical_orders_clinical_orders_acknowledged_by_staff_idTostaff                       clinical_orders[]            @relation("clinical_orders_acknowledged_by_staff_idTostaff")
+  clinical_orders_clinical_orders_ordered_by_staff_idTostaff                            clinical_orders[]            @relation("clinical_orders_ordered_by_staff_idTostaff")
+  medication_administrations_medication_administrations_administered_by_staff_idTostaff medication_administrations[] @relation("medication_administrations_administered_by_staff_idTostaff")
+  medication_administrations_medication_administrations_co_signed_by_staff_idTostaff    medication_administrations[] @relation("medication_administrations_co_signed_by_staff_idTostaff")
+  pharmacy_dispenses_pharmacy_dispenses_dispensed_by_staff_idTostaff                    pharmacy_dispenses[]         @relation("pharmacy_dispenses_dispensed_by_staff_idTostaff")
+  pharmacy_dispenses_pharmacy_dispenses_received_by_staff_idTostaff                     pharmacy_dispenses[]         @relation("pharmacy_dispenses_received_by_staff_idTostaff")
+
+  @@schema("hr")
+}
+
+model ward_staff_assignments {
+  assignment_id   Int       @id @default(autoincrement())
+  staff_id        Int
+  ward_id         Int
+  assignment_type String?   @default("PRIMARY") @db.VarChar(20)
+  start_date      DateTime  @db.Date
+  end_date        DateTime? @db.Date
+  wards           wards     @relation(fields: [ward_id], references: [ward_id], onDelete: NoAction, onUpdate: NoAction, map: "fk_ward_assignment_ward")
+  staff           staff     @relation(fields: [staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("hr")
+}
+
+model catalog {
+  item_id     String        @id @db.VarChar(20)
+  item_type   String        @db.VarChar(20)
+  item_name   String        @db.VarChar(200)
+  unit        String?       @db.VarChar(30)
+  unit_price  Decimal       @default(0.00) @db.Decimal(10, 2)
+  order_items order_items[]
+
+  @@schema("master")
+}
+
+model icd10 {
+  code            String            @id @db.VarChar(10)
+  description_en  String
+  description_th  String?
+  visit_diagnoses visit_diagnoses[]
+
+  @@schema("master")
+}
+
+model clinical_orders {
+  order_id                                              Int                  @id @default(autoincrement())
+  visit_id                                              String               @db.VarChar(20)
+  admission_id                                          String?              @db.VarChar(20)
+  ward_id                                               Int?
+  ordered_by_staff_id                                   Int
+  acknowledged_by_staff_id                              Int?
+  order_datetime                                        DateTime?            @default(now()) @db.Timestamp(6)
+  status                                                String?              @default("PENDING") @db.VarChar(20)
+  staff_clinical_orders_acknowledged_by_staff_idTostaff staff?               @relation("clinical_orders_acknowledged_by_staff_idTostaff", fields: [acknowledged_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  admissions                                            admissions?          @relation(fields: [admission_id], references: [admission_id], onDelete: NoAction, onUpdate: NoAction)
+  staff_clinical_orders_ordered_by_staff_idTostaff      staff                @relation("clinical_orders_ordered_by_staff_idTostaff", fields: [ordered_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  visits                                                visits               @relation(fields: [visit_id], references: [visit_id], onDelete: NoAction, onUpdate: NoAction)
+  wards                                                 wards?               @relation(fields: [ward_id], references: [ward_id], onDelete: NoAction, onUpdate: NoAction)
+  order_items                                           order_items[]
+  pharmacy_dispenses                                    pharmacy_dispenses[]
+
+  @@index([admission_id], map: "idx_clinical_orders_admission")
+  @@index([visit_id], map: "idx_clinical_orders_visit")
+  @@schema("orders")
+}
+
+model medication_administrations {
+  mar_id                                                           Int         @id @default(autoincrement())
+  order_item_id                                                    Int
+  admission_id                                                     String      @db.VarChar(20)
+  administered_by_staff_id                                         Int
+  co_signed_by_staff_id                                            Int?
+  scheduled_time                                                   DateTime    @db.Timestamp(6)
+  actual_given_time                                                DateTime?   @db.Timestamp(6)
+  status                                                           String?     @default("SCHEDULED") @db.VarChar(20)
+  staff_medication_administrations_administered_by_staff_idTostaff staff       @relation("medication_administrations_administered_by_staff_idTostaff", fields: [administered_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  admissions                                                       admissions  @relation(fields: [admission_id], references: [admission_id], onDelete: NoAction, onUpdate: NoAction)
+  staff_medication_administrations_co_signed_by_staff_idTostaff    staff?      @relation("medication_administrations_co_signed_by_staff_idTostaff", fields: [co_signed_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  order_items                                                      order_items @relation(fields: [order_item_id], references: [item_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("orders")
+}
+
+model order_items {
+  item_id                    Int                          @id @default(autoincrement())
+  order_id                   Int
+  service_item_id            String                       @db.VarChar(20)
+  quantity                   Decimal                      @db.Decimal(10, 2)
+  dosage_instruction         String?
+  frequency                  String?                      @db.VarChar(30)
+  result_summary             String?
+  medication_administrations medication_administrations[]
+  clinical_orders            clinical_orders              @relation(fields: [order_id], references: [order_id], onDelete: Cascade, onUpdate: NoAction)
+  catalog                    catalog                      @relation(fields: [service_item_id], references: [item_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("orders")
+}
+
+model pharmacy_dispenses {
+  dispense_id                                           Int             @id @default(autoincrement())
+  order_id                                              Int
+  dispensed_by_staff_id                                 Int
+  received_by_staff_id                                  Int?
+  dispense_datetime                                     DateTime?       @default(now()) @db.Timestamp(6)
+  staff_pharmacy_dispenses_dispensed_by_staff_idTostaff staff           @relation("pharmacy_dispenses_dispensed_by_staff_idTostaff", fields: [dispensed_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  clinical_orders                                       clinical_orders @relation(fields: [order_id], references: [order_id], onDelete: NoAction, onUpdate: NoAction)
+  staff_pharmacy_dispenses_received_by_staff_idTostaff  staff?          @relation("pharmacy_dispenses_received_by_staff_idTostaff", fields: [received_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@schema("orders")
+}

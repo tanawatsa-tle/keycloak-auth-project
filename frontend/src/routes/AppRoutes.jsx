@@ -1,19 +1,26 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import keycloak from "../services/keycloak";
-import AdminUsers from "../pages/AdminUsers";
-import { Dashboard, PersonalInformation, PatientPage, DoctorPage, AdminPage, AuditPage } from "../pages/Dashboards";
+import { Dashboard, PersonalInformation, PatientPage, AdminPage, AuditPage } from "../pages/Dashboards";
+import { PharmacyPage, RegistrationPage, SettingsPage, WardPage, ConsultationPage, PatientHistoryPage } from "../pages/HospitalPages";
 
 function AppRoutes() {
   const [user, setUser] = useState(null);
+  const [access, setAccess] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     let active = true;
-    keycloak.getUser().then((currentUser) => {
+    keycloak.getUser().then(async (currentUser) => {
       if (!active) return;
-      if (currentUser) setUser(currentUser);
-      else keycloak.login();
+      if (!currentUser) {
+        keycloak.login();
+        return;
+      }
+      const hospitalAccess = await keycloak.getHospitalAccess().catch(() => null);
+      if (!active) return;
+      setAccess(hospitalAccess);
+      setUser(currentUser);
     }).catch((err) => {
       if (active) setError(err.message);
     });
@@ -23,33 +30,65 @@ function AppRoutes() {
   if (error) return <p className="session-message" role="alert">{error}</p>;
   if (!user) return <p className="session-message" role="status">Loading your account…</p>;
 
-  const role = user.dashboardRole;
+  const role = user.dashboardRole ?? (access?.staffType ? "staff" : null);
   if (!role) {
     return (
       <main className="session-message">
         <h1>No portal role assigned</h1>
-        <p>Ask your administrator for access to the hospital portal.</p>
+        <p>{access ? "Ask your administrator for access to the hospital portal." : "Hospital access could not be checked. Try loading the portal again."}</p>
         <button onClick={keycloak.logout}>Sign out</button>
       </main>
     );
   }
 
-  const landing = { patient: "profile", doctor: "patients", admin: "overview" };
-  const destination = `/${role}/${landing[role]}`;
+  const pages = access?.pages ?? [];
+  const links = [
+    [pages.includes("registration"), "/opd-registration", "OPD registration"],
+    [pages.includes("consultation"), "/doctor-consultation", "Consult"],
+    [pages.includes("history"), "/patient-care-history", "Patient care history"],
+    [pages.includes("dashboard"), "/wards/dashboard", "Ward dashboard"],
+    [pages.includes("mar"), "/wards/mar", "Medication administration"],
+    [pages.includes("pharmacy"), "/pharmacy/dispense", "Pharmacy dispensing"],
+    [role === "admin" || pages.includes("settings"), "/admin/settings", "Hospital settings"],
+  ].filter(([allowed]) => allowed).map(([, path, label]) => [path, label]);
+  const clinicalHome = pages.includes("consultation") ? "/doctor-consultation" : links[0]?.[0];
+  const destination = { patient: "/my-health", admin: "/admin/overview" }[role] ?? clinicalHome;
+  if (!destination) {
+    return <main className="session-message"><h1>No workspace assigned</h1><button onClick={keycloak.logout}>Sign out</button></main>;
+  }
   return (
     <BrowserRouter>
       <Routes>
-        <Route path={`/${role}`} element={<Dashboard role={role} user={user} />}>
-          <Route index element={<Navigate to={landing[role]} replace />} />
+        <Route element={<Dashboard role={role} staffType={access?.staffType} user={user} links={links} />}>
           {role === "patient" && <>
-            <Route path="profile" element={<PersonalInformation user={user} onProfileSaved={setUser} />} />
-            <Route path="care" element={<PatientPage />} />
+            <Route path="/my-health" element={<PatientPage />} />
+            <Route path="/my-health/profile" element={<PersonalInformation user={user} onProfileSaved={setUser} />} />
+            <Route path="/patient/profile" element={<Navigate to="/my-health/profile" replace />} />
+            <Route path="/patient/care" element={<Navigate to="/my-health" replace />} />
           </>}
-          {role === "doctor" && <Route path="patients" element={<DoctorPage />} />}
+          {pages.includes("consultation") && <>
+            <Route path="/doctor-consultation" element={<ConsultationPage />} />
+            <Route path="/doctor-consultation/:visitId" element={<ConsultationPage />} />
+          </>}
+          {pages.includes("history") && <>
+            <Route path="/patient-care-history" element={<PatientHistoryPage />} />
+            <Route path="/patient-care-history/:patientId" element={<PatientHistoryPage />} />
+          </>}
+          {pages.includes("registration") && <Route path="/opd-registration" element={<RegistrationPage />} />}
+          {pages.includes("dashboard") && <>
+            <Route path="/wards/dashboard" element={<WardPage key="dashboard" page="dashboard" />} />
+            <Route path="/wards/:wardId/dashboard" element={<WardPage key="dashboard" page="dashboard" />} />
+          </>}
+          {pages.includes("mar") && <>
+            <Route path="/wards/mar" element={<WardPage key="mar" page="mar" />} />
+            <Route path="/wards/:wardId/mar" element={<WardPage key="mar" page="mar" />} />
+          </>}
+          {pages.includes("pharmacy") && <Route path="/pharmacy/dispense" element={<PharmacyPage />} />}
+          {(role === "admin" || pages.includes("settings")) && <Route path="/admin/settings" element={<SettingsPage canManageAccounts={role === "admin"} />} />}
           {role === "admin" && <>
-            <Route path="overview" element={<AdminPage />} />
-            <Route path="users" element={<AdminUsers currentUserId={user.id} />} />
-            <Route path="audit" element={<AuditPage />} />
+            <Route path="/admin/overview" element={<AdminPage currentUserId={user.id} />} />
+            <Route path="/admin/users" element={<Navigate to="/admin/overview#users-heading" replace />} />
+            <Route path="/admin/audit" element={<AuditPage />} />
           </>}
         </Route>
         <Route path="*" element={<Navigate to={destination} replace />} />

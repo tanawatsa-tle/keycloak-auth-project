@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const realm = "my-company";
+const realm = "my-hospital";
 const base = "http://localhost:8080";
 const adminPath = "/admin/realms/" + realm;
 const apply = process.argv.includes("--apply");
@@ -96,13 +96,13 @@ console.log(psql("SELECT schemaname,tablename FROM pg_tables WHERE schemaname NO
 if (!apply) process.exit(0);
 
 const roles = new Map((await list("/roles")).map((role) => [role.name, role]));
-for (const name of ["ROLE_STAFF", ...types.map(([, role]) => role), "admin", "doctor", "patient"]) {
+for (const name of ["ROLE_STAFF", "ROLE_REGISTRAR", "ROLE_HR", ...types.map(([, role]) => role), "admin", "doctor", "nurse", "patient"]) {
   if (!roles.has(name)) {
     await api("/roles", "POST", { name });
     roles.set(name, await api("/roles/" + name));
   }
 }
-for (const [role, legacy] of Object.entries({ ROLE_ADMIN: "admin", ROLE_DOCTOR: "doctor", ROLE_PATIENT: "patient" })) {
+for (const [role, legacy] of Object.entries({ ROLE_ADMIN: "admin", ROLE_DOCTOR: "doctor", ROLE_NURSE: "nurse", ROLE_PATIENT: "patient" })) {
   const composites = await api("/roles/" + role + "/composites");
   if (!composites.some(({ name }) => name === legacy)) {
     await api("/roles/" + role + "/composites", "POST", [roles.get(legacy)]);
@@ -179,6 +179,7 @@ try {
     .map(sqlValue).join(",")).map((row) => "(" + row + ")").join(",\n");
   const ddl = readFileSync(new URL("./hospital.sql", import.meta.url), "utf8");
   const mock = readFileSync(new URL("./mock.sql", import.meta.url), "utf8");
+  const patient043 = readFileSync(new URL("./mock-patient-043.sql", import.meta.url), "utf8");
   console.log(psql(`BEGIN;
 DROP SCHEMA IF EXISTS orders,emr,facility,hr,master,mcp_workspace CASCADE;
 ${ddl}
@@ -188,6 +189,7 @@ CREATE TEMP TABLE mock_accounts (
 );
 INSERT INTO mock_accounts VALUES ${values};
 ${mock}
+${patient043}
 DO $check$
 BEGIN
  IF (SELECT count(*) FROM hr.staff JOIN mock_accounts ON keycloak_user_id=user_id WHERE hr.staff.staff_id=mock_accounts.staff_id) <> 38

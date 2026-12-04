@@ -1,6 +1,6 @@
 # คู่มือนักพัฒนา Keycloak Auth Project
 
-โปรเจกต์นี้ใช้ React แสดงพอร์ทัลตาม Realm Role, Express ดูแลเซสชันและ API และ Keycloak จัดการการสมัคร การเข้าสู่ระบบ และบัญชีผู้ใช้ คู่มือนี้ใช้ค่าตัวอย่างของเครื่อง local ใน realm `my-company` และ Keycloak `26.8.2` ตาม Docker Compose
+โปรเจกต์นี้ใช้ React แสดงพอร์ทัลตาม Realm Role, Express ดูแลเซสชันและ API และ Keycloak จัดการการสมัคร การเข้าสู่ระบบ และบัญชีผู้ใช้ คู่มือนี้ใช้ค่าตัวอย่างของเครื่อง local ใน realm `my-hospital` และ Keycloak `26.8.2` ตาม Docker Compose
 
 ## Architecture
 
@@ -27,7 +27,7 @@ flowchart LR
 | ส่วน                                                                               | หน้าที่                                                                              |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | [backend/server.js](backend/server.js) | ตั้งค่า OIDC, ตรวจ callback, เก็บเซสชัน, ส่งข้อมูลผู้ใช้ และเรียก Keycloak Admin API |
-| [Dashboards.jsx](frontend/src/pages/Dashboards.jsx) | แสดงหน้า Patient, Doctor และ Admin |
+| [Dashboards.jsx](frontend/src/pages/Dashboards.jsx) | แสดงหน้า Patient, หน้าร่วม Doctor และ Nurse และหน้า Admin |
 | [AdminUsers.jsx](frontend/src/pages/AdminUsers.jsx) | แสดงรายการผู้ใช้แบบแบ่งหน้าและฟอร์มเพิ่มหรือลบบัญชีสำหรับแอดมิน |
 | [keycloak.js](frontend/src/services/keycloak.js) | เริ่ม Login และ Logout ผ่าน backend และส่ง session cookie ไปกับ API requests |
 | [ธีม app-registration](keycloak/themes/app-registration/login/theme.properties) | สืบทอด UI ของ `keycloak.v2` พร้อมลิงก์ Register และปุ่มสมัครด้วย Google หรือ Microsoft |
@@ -40,7 +40,7 @@ flowchart LR
 ```mermaid
 flowchart TD
     Portal["React เรียก GET /api/me"]
-    Portal -->|"200"| Profile["เปิดหน้า Patient, Doctor หรือ Admin ตาม Realm Role"]
+    Portal -->|"200"| Profile["เปิดหน้า Patient, Clinical workspace หรือ Admin ตาม Realm Role"]
     Portal -->|"401"| Login["/auth/login เปิดหน้า Login ของ Keycloak"]
     Login -->|"รหัสผ่านหรือ Sign in with Google"| Callback["/auth/callback"]
     Login -->|"Sign in with Microsoft"| MicrosoftLogin["/auth/login/microsoft เปิดหน้าเลือกบัญชี"]
@@ -74,12 +74,11 @@ flowchart TD
 | `GET /api/me` | มีเซสชันแอป        | โปรไฟล์, Role และ `dashboardRole`                                       |
 | `GET /api/me/access-token`     | มีเซสชันแอป        | Access token ของตัวเองและ decoded JWT payload พร้อม `Cache-Control: no-store` |
 | `PUT /api/me/profile`          | มีเซสชันแอป        | บันทึก Username, First name และ Last name ของผู้ใช้ปัจจุบันลง Keycloak        |
-| `GET /api/care` | Realm Role `patient` หรือ `doctor` | วอร์ดและแพทย์ที่ได้รับมอบหมาย หรือรายชื่อผู้ป่วยที่ได้รับมอบหมาย |
+| `GET /api/care` | Realm Role `patient`, `doctor` หรือ `nurse` | วอร์ดและทีมดูแลของผู้ป่วย หรือรายชื่อผู้ป่วยตามสิทธิ์ของบุคลากร |
 | `GET /api/admin/summary` | Realm Role `admin` | จำนวนบัญชี แพทย์ ผู้ป่วย และวอร์ด |
-| `POST /api/care/patients/:id/view` | Realm Role `doctor` | เปิดข้อมูลโปรไฟล์ผู้ป่วยใน Assignment ของแพทย์และบันทึกการเข้าดู |
-| `POST /api/admin/users/:id/roles` | Realm Role `admin` | เพิ่ม Realm Role `patient`, `doctor` หรือ `admin` ให้ผู้ใช้ |
-| `GET /api/admin/user-events` | Realm Role `admin` | เหตุการณ์ผู้ใช้ล่าสุดรวมเหตุการณ์ Keycloak และการเปิดดูข้อมูลผู้ป่วย สูงสุด 25 รายการ |
-| `GET /api/admin/audit` | Realm Role `admin` | เหตุการณ์ผู้ดูแลล่าสุดจาก Keycloak สูงสุด 25 รายการ |
+| `POST /api/care/patients/:id/view` | Realm Role `doctor` หรือ `nurse` | เปิดโปรไฟล์ผู้ป่วยตามขอบเขตที่ได้รับมอบหมายและบันทึกการเข้าดู |
+| `POST /api/admin/users/:id/roles` | Realm Role `admin` | เพิ่ม Realm Role `patient`, `doctor`, `nurse` หรือ `admin` ให้ผู้ใช้ |
+| `GET /api/admin/audit?first=0&filter=all&search=` | Realm Role `admin` | Search and filter retained audit events, 20 per page |
 | `GET /api/admin/users?first=0` | Realm Role `admin` | รายการผู้ใช้หน้าละ 20 รายการ                                                  |
 | `POST /api/admin/users`        | Realm Role `admin` | สร้างบัญชีด้วยรหัสผ่านชั่วคราวที่ต้องเปลี่ยนเมื่อเข้าสู่ระบบ                  |
 | `DELETE /api/admin/users/:id`  | Realm Role `admin` | ลบบัญชีที่เลือก โดย backend ปฏิเสธการลบบัญชีของผู้เรียกเอง                    |
@@ -89,13 +88,13 @@ flowchart TD
 ใช้ Docker Compose และ Node.js รุ่นที่ Vite รองรับ เช่น Node.js 24 จาก root ของ repo ให้รัน Keycloak ก่อน
 
 ```sh
-docker compose up -d keycloak
+docker compose up -d keycloak postgres
 ```
 
-เปิด Keycloak Admin Console ที่ `http://localhost:8080/admin/` แล้วเลือก realm `my-company` หากเป็น Docker volume ใหม่ ให้สร้าง realm และ client ตามหัวข้อถัดไป ตั้งค่า `backend/.env` ด้วยค่า secret จากเครื่องของตัวเอง
+เปิด Keycloak Admin Console ที่ `http://localhost:8080/admin/` แล้วเลือก realm `my-hospital` หากเป็น Docker volume ใหม่ ให้สร้าง realm และ client ตามหัวข้อถัดไป ตั้งค่า `backend/.env` ด้วยค่า secret จากเครื่องของตัวเอง
 
 ```dotenv
-KEYCLOAK_ISSUER=http://localhost:8080/realms/my-company
+KEYCLOAK_ISSUER=http://localhost:8080/realms/my-hospital
 KEYCLOAK_CLIENT_ID=web-app
 KEYCLOAK_CLIENT_SECRET=<login-client-secret>
 SESSION_SECRET=<random-session-secret>
@@ -120,6 +119,22 @@ npm run dev
 ```
 
 เปิด `http://localhost:5173` สำหรับหน้าแอป และใช้ `http://localhost:3001/health` ตรวจ backend ถ้าเปลี่ยน host หรือ port ให้ปรับค่าใน `.env` และ URL ฝั่ง frontend ใน [keycloak.js](frontend/src/services/keycloak.js) ให้ตรงกัน ตั้ง `APP_REGISTRATION_URL` ให้ชี้ไปที่ `<BACKEND_URL>/auth/register` หากใช้ backend คนละ URL กับค่าเริ่มต้นของ Compose
+
+## NestJS และ Swagger
+
+Backend ใช้ NestJS บน Express adapter เพื่อรองรับ session cookie และการตอบกลับเดิมของ Keycloak เปิด [Swagger UI](http://localhost:3001/docs) หรือ [OpenAPI JSON](http://localhost:3001/docs-json) หลังรัน backend
+
+สำหรับ API ที่ใช้ session ให้เข้าสู่ระบบผ่านหน้าแอป แล้วเปิด Swagger บน hostname เดียวกับที่ใช้ Login เพื่อให้เบราว์เซอร์ส่งคุกกี้ `keycloak.sid` ส่วน HIS API ใช้ปุ่ม **Authorize** เพื่อใส่ Keycloak access token แบบ Bearer
+
+## Prisma migrations สำหรับ PostgreSQL
+
+ตั้ง `HOSPITAL_DATABASE_URL` ใน `backend/.env` ให้ชี้ไปยัง PostgreSQL ของโรงพยาบาล Prisma จัดการ schema ทั้งห้า ส่วน backend ใช้คำสั่ง SQL และ transaction ผ่าน `pg` ตามเดิม
+
+- **ฐานใหม่ที่ยังไม่มีตารางโรงพยาบาล** ใช้ `npm run db:migrate` จาก `backend` ด้วยบัญชีที่มีสิทธิ์สร้าง schema และตาราง
+- **ฐานเดิมที่สร้างด้วย `database/hospital.sql`** ตรวจว่าโครงสร้างตรงกับ migration `0_hospital_baseline` ก่อน โดยคอลัมน์ `emr.patients.is_active` จะมีอยู่แล้วก็ได้ จากนั้นใช้ `npm run db:baseline` ครั้งแรกเพื่อบันทึก baseline แล้วรัน `npm run db:migrate` เพื่อเพิ่มคอลัมน์สถานะผู้ป่วยหากยังไม่มี
+- ตรวจสถานะด้วย `npm run db:status` เมื่อต้องการพัฒนา migration ใหม่ ให้แก้ `backend/prisma/schema.prisma` แล้วใช้ `npm run db:migrate:dev -- --name ชื่อการเปลี่ยนแปลง` บนฐานพัฒนา Prisma ใช้ shadow database สำหรับขั้นตอนนี้
+
+หากบัญชีที่ backend ใช้มีสิทธิ์จำกัด ให้กำหนด `HOSPITAL_DATABASE_URL` ของบัญชีที่มีสิทธิ์ DDL ใน shell ที่ใช้รัน migration โดยเฉพาะ
 
 ## PostgreSQL MCP สำหรับ Codex
 
@@ -173,13 +188,29 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 
 ### ตั้งค่าพอร์ทัลโรงพยาบาล
 
-1. สร้าง Realm Roles ชื่อ `patient`, `doctor` และ `admin` แล้ว assign ผ่าน **Admin → User management → Assign** หรือ **Keycloak → Users → Role mapping** ออกจากระบบแล้วเข้าใหม่หลังเปลี่ยน Role หากบัญชีมีหลาย Role แอปจะเลือกตามลำดับ Admin → Doctor → Patient
+หน้าที่อ่านข้อมูลโรงพยาบาลใช้ `HOSPITAL_DATABASE_URL` ใน `backend/.env` ให้ใช้บัญชี PostgreSQL ที่มีสิทธิ์ `SELECT` บน schema `hr`, `facility`, `emr`, `orders` และ `master` ตัวอย่างรูปแบบ URL คือ `postgresql://USER:PASSWORD@127.0.0.1:5434/my_database` แล้วรีสตาร์ต backend หลังตั้งค่า
+
+| หน้า | ข้อมูลและขอบเขต |
+| --- | --- |
+| `/opd-registration` | เสมียนเวชระเบียนและพยาบาลค้นหาคิว OPD ด้วย HN หรือเลขบัตรประชาชนภายในแผนก |
+| `/doctor-consultation` | แพทย์และพยาบาลใช้หน้าร่วมกัน ดูคิว ประวัติในแผนก ผลแล็บ และข้อมูลแพ้ยาที่บันทึกไว้ |
+| `/wards/:wardId/dashboard` | ผังเตียงตามวอร์ดที่ได้รับมอบหมาย แพทย์และ PT เห็นข้อมูลระบุตัวผู้ป่วยเฉพาะเคสที่ตนดูแล |
+| `/wards/:wardId/mar` | พยาบาลดูรายการให้ยาของผู้ป่วยปัจจุบันในวอร์ด แพทย์และเภสัชกรดูรายการที่มีผลบันทึกแล้ว |
+| `/pharmacy/dispense` | เภสัชกรดูคิวใบสั่งยาที่ยังรอจ่าย |
+| `/admin/settings` | ผู้ดูแลและ HR ดูทะเบียนบุคลากร วอร์ด ห้อง และรายการบริการ ผู้ดูแลจัดการบัญชีเดิมได้ที่ `/admin/users` |
+| `/my-health` | ผู้ป่วยดู HN ประวัติการตรวจ ผลวินิจฉัย และยาที่จ่ายแล้วของตนเอง |
+
+Login และ Refresh session ติดต่อ Keycloak เพื่อรับ token ส่วนหน้าข้อมูลโรงพยาบาลอ่าน PostgreSQL โดยใช้ `staff_id` หรือ `patient_id` จาก claims และตรวจว่าแถวข้อมูลผูกกับ `sub` เดียวกัน ให้ตั้ง protocol mapper ของ Login client สำหรับทั้งสอง claim และจำกัดสิทธิ์แก้ attribute ให้แอดมิน
+
+1. สร้าง Realm Roles ชื่อ `patient`, `doctor`, `nurse` และ `admin` แล้ว assign ผ่าน **Admin → User management → Assign** หรือ **Keycloak → Users → Role mapping** ออกจากระบบแล้วเข้าใหม่หลังเปลี่ยน Role หากบัญชีมีหลาย Role แอปจะเลือกตามลำดับ Admin → Doctor → Nurse → Patient
 2. สำหรับ Audit log ให้เพิ่ม `realm-management/view-events` ให้ service account และ scope mapping ของ profile client จากนั้นเปิด **Realm settings → Events → Admin events settings → Save events** เปิด **User events settings → Save events** ด้วยเพื่อบันทึกเหตุการณ์ผู้ใช้ เช่น LOGIN, LOGIN_ERROR และ LOGOUT หน้า Admin → Audit log รวมเหตุการณ์ทั้งสองแบบและกรองประเภทได้ [คู่มือ Keycloak Admin Events](https://www.keycloak.org/docs/26.0.8/server_admin/index.html#_auditing_admin_events)
-3. ตั้งกลุ่มด้วยโครงสร้าง `Ward A/Assignment/<กลุ่มของแพทย์>` (ใช้ `Assign` แทน `Assignment` ได้) แล้วเพิ่มผู้ป่วยที่รับผิดชอบเป็นสมาชิกกลุ่มนั้นผ่าน **Keycloak → Users → Groups** ชื่อกลุ่ม เช่น `doctor1` จับคู่กับ `accountId` ของแพทย์ เช่น `DOC-001` ภายใน Ward เดียวกัน ให้ตั้ง `accountId` ให้แก้ได้เฉพาะ Admin ใน Keycloak และใช้เลขที่ไม่ซ้ำกันในวอร์ดเดียวกัน
+3. กำหนดทีมแพทย์ผ่าน `emr.admission_care_team` และวอร์ดพยาบาลผ่าน `hr.ward_staff_assignments`
 
-หน้า Patient แสดงวอร์ดตามสมาชิกกลุ่ม Ward และแสดงแพทย์ที่มีเลขตรงกับกลุ่ม Assignment ของตน หน้า Doctor แสดงผู้ป่วยในกลุ่ม Assignment ที่มีเลขตรงกับ `accountId` ของแพทย์ ระบบตรวจกลุ่มย่อยทั้งหมด กรองตาม Effective Realm Role และแสดงแต่ละบัญชีครั้งเดียว
+Doctor และ Nurse ใช้หน้า `/doctor-consultation` ร่วมกัน รายชื่อของแพทย์อิงทีมดูแลของ admission ส่วนรายชื่อพยาบาลอิงวอร์ดที่ได้รับมอบหมายและยังมีผล
 
-เมื่อแพทย์กด **View details** ระบบบันทึกเหตุการณ์ `VIEW_PATIENT_DETAILS` พร้อมบัญชีแพทย์และรหัสผู้ป่วยไว้ใน SQLite และแสดงใน **Admin → Audit log → User events** ไฟล์เริ่มต้นอยู่ที่ `backend/patient-view-log.sqlite` ตั้ง `PATIENT_VIEW_LOG_PATH` ได้หากต้องการใช้ตำแหน่งจัดเก็บอื่น
+การสร้างบุคลากรต้องมี `ROLE_STAFF` และ `ROLE_<staff_type>` ใน Keycloak พร้อม Department ID จาก Hospital DB หากเปิดใช้งานไม่สำเร็จกด **Activate** ซ้ำได้ การระงับบัญชีผู้ป่วยที่ผูก HN ต้องใช้ migration สถานะผู้ป่วยตามหัวข้อ Prisma migrations บัญชีฐานข้อมูลต้องมีสิทธิ์เขียน `hr.staff` และอัปเดต `emr.patients` เพื่อจัดการบัญชี รหัสผ่านอยู่ใน Keycloak
+
+เมื่อแพทย์หรือพยาบาลกด **View details** ระบบตรวจ role claim และขอบเขตผู้ป่วยอีกครั้ง แล้วบันทึกเหตุการณ์ `VIEW_PATIENT_DETAILS` พร้อมบัญชีผู้เปิดดูและรหัสผู้ป่วยไว้ใน SQLite และแสดงใน **Admin → Audit log → User events** ไฟล์เริ่มต้นอยู่ที่ `backend/patient-view-log.sqlite` ตั้ง `PATIENT_VIEW_LOG_PATH` ได้หากต้องการใช้ตำแหน่งจัดเก็บอื่น
 
 ### HIS API สำหรับระบบภายนอก
 
@@ -191,7 +222,7 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 
 ### เปิด Google Login และ Register
 
-1. ใน Google Auth Platform สร้าง OAuth client ประเภท **Web application** แล้วตั้ง Authorized redirect URI ให้ตรงกับช่อง Redirect URI ที่ Keycloak แสดง สำหรับ local และ alias `google` คือ `http://localhost:8080/realms/my-company/broker/google/endpoint`
+1. ใน Google Auth Platform สร้าง OAuth client ประเภท **Web application** แล้วตั้ง Authorized redirect URI ให้ตรงกับช่อง Redirect URI ที่ Keycloak แสดง สำหรับ local และ alias `google` คือ `http://localhost:8080/realms/my-hospital/broker/google/endpoint`
 2. ใน realm ของแอปไปที่ **Identity providers → Add provider → Google** ใช้ alias `google` แล้วใส่ Google Client ID และ Secret
 3. ตรวจว่า Google provider เปิดใช้งาน และแสดงบนหน้า Login หาก Google OAuth app อยู่ในโหมด **Testing** ให้ตั้งค่าบัญชีทดสอบตามการตั้งค่า Audience ของโปรเจกต์ Google
 4. ทดสอบแยกทั้ง **Sign in with Google** จากหน้า Login และ **Sign up with Google** จากหน้า Register ตัวแรกเข้าพอร์ทัล หลังสำเร็จ ตัวหลังกลับหน้า Login
@@ -200,14 +231,14 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 
 ### เปิด Microsoft Login และ Register
 
-1. ใน Keycloak ไปที่ **Identity providers → Add provider → Microsoft** และตั้ง alias เป็น `microsoft` คัดลอก **Redirect URI** ที่ Keycloak แสดง สำหรับ local โดยทั่วไปคือ `http://localhost:8080/realms/my-company/broker/microsoft/endpoint`
+1. ใน Keycloak ไปที่ **Identity providers → Add provider → Microsoft** และตั้ง alias เป็น `microsoft` คัดลอก **Redirect URI** ที่ Keycloak แสดง สำหรับ local โดยทั่วไปคือ `http://localhost:8080/realms/my-hospital/broker/microsoft/endpoint`
 2. ใน Microsoft Entra **App registrations** เพิ่ม URI นี้เป็น **Web redirect URI** และเปิดสิทธิ์ **Microsoft Graph → Delegated → User.Read** ใส่ Tenant ID ขององค์กร, Application (client) ID และ Client secret ใน Microsoft provider ของ Keycloak แล้วตั้ง **Default scopes** เป็น `User.Read` [คู่มือการลงทะเบียนแอป Microsoft Entra](https://learn.microsoft.com/entra/identity-platform/quickstart-register-app)
 3. ตรวจว่า login client ใช้ธีม `app-registration` และ Microsoft provider เปิดให้แสดงบนหน้า Login ปุ่ม Microsoft ใน Login และ Register ขอ `prompt=select_account` เพื่อเปิดหน้าเลือกบัญชี [Microsoft OAuth authorization code flow](https://learn.microsoft.com/entra/identity-platform/v2-oauth2-auth-code-flow)
 4. ถ้าต้องการข้ามหน้าทบทวนข้อมูลครั้งแรก ให้ทำสำเนา **First Broker Login** ใน **Authentication → Flows** ปิด **Review Profile** ใน flow ที่คัดลอก แล้วเลือก flow นั้นใน **First login flow override** ของ Microsoft provider คงขั้นตอนยืนยันการเชื่อมบัญชีเดิมไว้ หาก Entra ไม่มีชื่อหรือนามสกุล ให้ตรวจ Required field ใน **Realm settings → User profile** การเปลี่ยนเงื่อนไขช่องบังคับมีผลทั้ง realm [คู่มือ First Login Flow ของ Keycloak](https://www.keycloak.org/docs/26.8.2/server_admin/#_identity_broker_first_login)
 
 หน้าพอร์ทัล อ่านชื่อ นามสกุล และอีเมลจาก token ที่ Keycloak ออกให้แอป โดยใช้ ID token เป็นหลักและ Access token เป็นค่าสำรอง ถ้าไม่มีค่าในทั้งสอง token หน้าพอร์ทัล จะแสดง `—`
 
-**Department** มาจาก Microsoft Graph `/me?$select=department` ตอนเข้าสู่ระบบด้วย Microsoft ให้เปิด **Store token in session** ใน Microsoft provider และตั้ง **Allow retrieve external tokens** ให้ login client โดยอนุญาต alias `microsoft` เมื่อไม่มีค่า หรือ Graph ตอบผิดพลาด หน้าพอร์ทัล จะแสดง `-` และผู้ใช้ยังเข้าสู่ระบบได้ [Microsoft Graph Get user](https://learn.microsoft.com/graph/api/user-get)
+**Department** ในโปรไฟล์แสดง claim `department` จาก Keycloak หากตั้ง mapper ไว้ ส่วนสิทธิ์ดูคิวใช้แผนกใน `hr.staff`
 
 **สถานะการแมป `userType`** Compose เปิด Identity Brokering API V2 แล้ว ส่วนการอ่าน `userType` จาก Graph และ assign `entra-member` หรือ `entra-guest` ยังเป็นงานที่จะเพิ่มใน backend [คู่มือ Identity Brokering API V2](https://www.keycloak.org/docs/26.8.2/server_development/#_identity_broker_token_retrieval)
 
@@ -219,7 +250,7 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 docker compose ps
 docker compose logs --tail=100 keycloak
 curl -fsS http://localhost:3001/health
-curl -fsS http://localhost:8080/realms/my-company/.well-known/openid-configuration
+curl -fsS http://localhost:8080/realms/my-hospital/.well-known/openid-configuration
 ```
 
 | อาการ                                                        | สิ่งที่ควรตรวจ                                                                                                                                                                                                    |

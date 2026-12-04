@@ -22,6 +22,14 @@ const keycloak = {
     window.location.href = `${BACKEND_URL}/auth/logout`;
   },
 
+  refreshSession() {
+    return request("/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+  },
+
   // Get currently logged-in user
   async getUser() {
     const response = await fetch(`${BACKEND_URL}/api/me`, {
@@ -70,6 +78,19 @@ const keycloak = {
     return request("/api/care");
   },
 
+  getHospitalAccess() {
+    return request("/api/hospital/access");
+  },
+
+  getHospitalData(path, signal, body) {
+    return request(`/api/hospital/${path}`, body === undefined ? { signal } : {
+      signal,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body,
+    });
+  },
+
   viewPatient(id) {
     return request(`/api/care/patients/${encodeURIComponent(id)}/view`, {
       method: "POST",
@@ -82,12 +103,9 @@ const keycloak = {
     return request("/api/admin/summary");
   },
 
-  getAudit() {
-    return request("/api/admin/audit");
-  },
-
-  getUserLog() {
-    return request("/api/admin/user-events");
+  getAudit({ first, filter, search }) {
+    const query = new URLSearchParams({ first, filter, search });
+    return request(`/api/admin/audit?${query}`);
   },
 
   listUsers(first) {
@@ -112,6 +130,22 @@ const keycloak = {
 
   deleteUser(id) {
     return request(`/api/admin/users/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  setUserStatus(id, enabled) {
+    return request(`/api/admin/users/${encodeURIComponent(id)}/status`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled }),
+    });
+  },
+
+  resetPassword(id, password) {
+    return request(`/api/admin/users/${encodeURIComponent(id)}/password`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
   },
 
   // Check whether user is logged in

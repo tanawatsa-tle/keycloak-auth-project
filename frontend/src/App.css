@@ -83,6 +83,92 @@ th { color: var(--muted); white-space: nowrap; }
 }
 
 .sidebar a[aria-current="page"] { font-weight: 700; }
+.account-role {
+  padding: 0.2rem 0.55rem;
+  border-radius: 0.4rem;
+  color: var(--accent);
+  background: #edf6f1;
+  text-transform: capitalize;
+}
+.care-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.care-filters label { display: grid; gap: 0.35rem; font-weight: 600; }
+.care-filters input, .care-filters select {
+  width: 100%;
+  min-width: 0;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #a4b8b1;
+  border-radius: 0.45rem;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.ward-group {
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.65rem;
+  background: #f6faf8;
+}
+.ward-group h3 { font-size: 1rem; }
+#patients .section-heading span { color: var(--muted); font-size: 0.9rem; }
+.ward-group p { margin-top: 0.55rem; }
+.patient-list { margin: 0.55rem 0 0; padding: 0; list-style: none; }
+.patient-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--border);
+}
+.patient-list li strong { overflow-wrap: anywhere; }
+.patient-list li button { flex-shrink: 0; }
+.ward-picker { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.ward-picker a {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  color: var(--accent);
+  text-decoration: none;
+}
+.ward-picker a[aria-current="page"], .ward-picker a:hover { background: #dceee5; }
+.bed-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.65rem;
+  margin: 0.65rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.bed-grid li { padding: 0.7rem; border: 1px solid var(--border); border-radius: 0.5rem; background: white; }
+.hospital-status {
+  display: inline-block;
+  padding: 0.2rem 0.45rem;
+  border-radius: 0.35rem;
+  background: #edf1f2;
+  color: #334651;
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.status-available, .status-given { background: #dceee5; color: #195a40; }
+.status-cleaning, .status-waiting, .status-scheduled { background: #fff1d6; color: #744a00; }
+.status-occupied, .status-in_consultation, .status-pharmacy { background: #e1ebff; color: #21468c; }
+.status-held, .status-refused, .status-maintenance { background: #fae4e4; color: #8c2934; }
+.patient-card { border-left: 0.3rem solid var(--accent); }
+.care-filters > button { align-self: end; justify-self: start; }
+.pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; margin-top: 0.85rem; }
+.pagination button { min-width: 2.2rem; min-height: 2.2rem; }
+.pagination span { padding-inline: 0.2rem; color: var(--muted); }
+.pagination button[aria-current="page"] { background: var(--accent); color: white; border-color: var(--accent); }
+.ward-picker .pagination { flex-basis: 100%; margin-top: 0; }
+@media (max-width: 480px) {
+  .care-filters { grid-template-columns: minmax(0, 1fr); }
+}
 .log-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
 .user-actions, .user-role-actions { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
 .log-filter select, .user-role-actions select {
@@ -93,3 +179,65 @@ th { color: var(--muted); white-space: nowrap; }
   background: white;
   padding: 0.4rem 0.65rem;
 }
+
+.hospital-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; font-weight: 600; }
+.hospital-filter select {
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  background: white;
+  color: inherit;
+  font: inherit;
+}
+.hospital-table th { background: #f6faf8; }
+.hospital-table td { vertical-align: top; }
+.hospital-table time, .hospital-table td button { white-space: nowrap; }
+.hospital-empty { margin-top: 0.75rem; padding: 0.8rem; border-radius: 0.45rem; background: #f6faf8; }
+.ward-picker button[aria-pressed="true"] { color: var(--accent); background: #dceee5; border-color: var(--accent); }
+.bed-summary { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 0.8rem; }
+.bed-summary > div {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.4rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+}
+.status-pending { background: #fff1d6; color: #744a00; }
+.status-acknowledged { background: #e1ebff; color: #21468c; }
+.status-verified, .status-completed { background: #dceee5; color: #195a40; }
+.status-cancelled { background: #fae4e4; color: #8c2934; }
+
+.clinical-back, .hospital-table td a, .patient-list a { color: var(--accent); font-weight: 600; }
+.consultation-form { display: grid; gap: 1rem; }
+.consultation-form fieldset { min-width: 0; margin: 0; }
+.consultation-form legend { padding-inline: 0.35rem; font-size: 1.12rem; font-weight: 700; }
+.clinical-fields { display: grid; gap: 1rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.clinical-fields label, .clinical-search { display: grid; align-content: start; gap: 0.35rem; font-weight: 600; }
+.clinical-fields input, .clinical-fields textarea, .clinical-fields select, .clinical-search input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #a4b8b1;
+  border-radius: 0.45rem;
+  color: inherit;
+  background: #fff;
+  padding: 0.55rem 0.7rem;
+  font: inherit;
+  font-weight: 400;
+}
+.clinical-fields textarea { resize: vertical; }
+.clinical-search { margin-block: 0.75rem; max-width: 24rem; }
+.clinical-add, .ward-group .clinical-fields { margin-top: 0.75rem; }
+.clinical-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.hospital-table td { white-space: pre-line; overflow-wrap: anywhere; }
+.treatment-note { display: grid; gap: 0.5rem; margin: 0; }
+.treatment-note dt { font-weight: 600; }
+.treatment-note dd { margin: 0; }
+@media (max-width: 560px) {
+  .clinical-fields { grid-template-columns: minmax(0, 1fr); }
+}
+
+.patient-visit-list, .patient-visit-details { display: grid; gap: 1rem; min-width: 0; }
+.patient-visit-details { margin-top: 1rem; }
+.patient-visit-details .info-list { margin-top: 0; }
+.visit-details-toggle { margin-top: 0.75rem; color: var(--accent); font-weight: 600; }

@@ -109,6 +109,7 @@ CREATE TABLE emr.patients (
     gender VARCHAR(10) NOT NULL,
     blood_type VARCHAR(5),
     rh_factor VARCHAR(10),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     allergies TEXT,
     phone_number VARCHAR(20),
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
