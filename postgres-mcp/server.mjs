@@ -18,10 +18,11 @@ pool.on('error', (error) => console.error('PostgreSQL connection error:', error.
 
 const server = new McpServer({ name: 'postgres-local', version: '1.0.0' });
 const annotations = { readOnlyHint: true, idempotentHint: true, openWorldHint: false };
+const schemas = ['public', 'emr', 'facility', 'hr', 'master', 'orders'];
 const allowedTables = `
   SELECT table_schema, table_name
   FROM information_schema.tables
-  WHERE table_schema IN ('public', 'mcp_workspace')
+  WHERE table_schema = ANY($1::text[])
     AND table_type = 'BASE TABLE'
     AND pg_catalog.has_table_privilege(
       pg_catalog.format('%I.%I', table_schema, table_name), 'SELECT'
@@ -49,8 +50,8 @@ register('postgres_status', 'Check the PostgreSQL connection.', {}, async () => 
   return rows[0];
 });
 
-register('list_tables', 'List readable tables in public and mcp_workspace.', {}, async () => {
-  const { rows } = await pool.query(`${allowedTables} ORDER BY table_schema, table_name`);
+register('list_tables', 'List readable tables in configured schemas.', {}, async () => {
+  const { rows } = await pool.query(`${allowedTables} ORDER BY table_schema, table_name`, [schemas]);
   return rows;
 });
 
@@ -58,7 +59,7 @@ const identifier = z.string().min(1).refine(
   (name) => !name.includes('\0') && Buffer.byteLength(name) <= 63,
   'Use a PostgreSQL identifier of at most 63 bytes without NUL characters.'
 );
-const schemaName = z.enum(['public', 'mcp_workspace']);
+const schemaName = z.enum(schemas);
 const tableInput = { schema: schemaName.default('public'), table: identifier };
 const qualifiedTable = (schema, table) => `${pg.escapeIdentifier(schema)}.${pg.escapeIdentifier(table)}`;
 
@@ -68,9 +69,9 @@ register('describe_table', 'Show columns of a readable table.', tableInput,
       SELECT c.column_name, c.data_type, c.is_nullable
       FROM information_schema.columns AS c
       JOIN (${allowedTables}) AS t USING (table_schema, table_name)
-      WHERE c.table_schema = $1 AND c.table_name = $2
+      WHERE c.table_schema = $2 AND c.table_name = $3
       ORDER BY c.ordinal_position
-    `, [schema, table]);
+    `, [schemas, schema, table]);
     return rows;
   }
 );
@@ -80,7 +81,7 @@ register('read_table', 'Read a sample of up to 100 rows from a readable table.',
   limit: z.number().int().min(1).max(100).default(20),
 }, async ({ schema, table, limit }) => {
   const { rowCount } = await pool.query(
-    `${allowedTables} AND table_schema = $1 AND table_name = $2`, [schema, table]
+    `${allowedTables} AND table_schema = $2 AND table_name = $3`, [schemas, schema, table]
   );
   if (!rowCount) throw new Error('Table is missing or SELECT access has not been granted.');
 
@@ -91,24 +92,9 @@ register('read_table', 'Read a sample of up to 100 rows from a readable table.',
 });
 
 const writeAnnotations = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
-const columnTypes = z.enum(['text', 'integer', 'bigint', 'numeric', 'boolean', 'date', 'timestamptz', 'jsonb']);
 const scalar = z.union([z.string(), z.number(), z.boolean()]);
 const field = z.object({ column: identifier, value: scalar.nullable() });
 const fields = z.array(field).min(1).max(50);
-
-register('create_table', 'Create a table in mcp_workspace with an identity primary key named id.', {
-  table: identifier,
-  columns: z.array(z.object({ name: identifier, type: columnTypes })).min(1).max(50),
-}, async ({ table, columns }) => {
-  const definitions = columns.map(({ name, type }) => `${pg.escapeIdentifier(name)} ${type}`);
-  await pool.query(`
-    CREATE TABLE ${qualifiedTable('mcp_workspace', table)} (
-      id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-      ${definitions.join(', ')}
-    )
-  `);
-  return { schema: 'mcp_workspace', table };
-}, writeAnnotations);
 
 register('insert_row', 'Insert one row. Unspecified columns use their defaults.', {
   ...tableInput,

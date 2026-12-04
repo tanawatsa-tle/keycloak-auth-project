@@ -123,7 +123,7 @@ npm run dev
 
 ## PostgreSQL MCP สำหรับ Codex
 
-MCP ใช้ stdio และเชื่อม PostgreSQL ใน Docker ผ่าน `127.0.0.1:5434` ด้วยบัญชี `mcp_reader` ที่สร้างตารางใน schema `mcp_workspace` และเขียนข้อมูลตามสิทธิ์ที่ได้รับ ใช้ Node.js 24 แล้วรันจาก root ของ repo
+MCP ใช้ stdio และเชื่อม PostgreSQL ใน Docker ผ่าน `127.0.0.1:5434` ด้วยบัญชี `mcp_reader` ที่อ่านและเขียนข้อมูลตามสิทธิ์ที่ได้รับ ใช้ Node.js 24 แล้วรันจาก root ของ repo
 
 ```sh
 docker compose up -d postgres
@@ -139,9 +139,11 @@ codex mcp add postgres-local -- "$(command -v node)" "--env-file=$PWD/postgres-m
 
 เปิดแชตใหม่แล้วเรียก `postgres_status` เพื่อตรวจการเชื่อมต่อ ชุดเครื่องมือมี `list_tables` สำหรับดูตารางที่เข้าถึงได้, `describe_table` สำหรับดูคอลัมน์ และ `read_table` สำหรับอ่านตัวอย่างสูงสุด 100 แถวต่อครั้ง
 
-ใช้ `create_table` สร้างตารางใน `mcp_workspace` โดยระบบเพิ่ม primary key ชื่อ `id` ให้อัตโนมัติ ใช้ `insert_row` เพิ่มข้อมูล และ `update_row` แก้ไขทีละแถวด้วย primary key แบบคอลัมน์เดียว เมื่อใช้เครื่องมือกับตารางที่สร้างใหม่ ให้ระบุ `schema: "mcp_workspace"`
+ใช้ `insert_row` เพิ่มข้อมูล และ `update_row` แก้ไขทีละแถวด้วย primary key แบบคอลัมน์เดียว
 
-หากต้องการเปิดให้อ่านและเขียนตารางเดิม ให้เข้า `psql` ด้วย `docker compose exec postgres psql -U admin -d my_database` แล้วรันคำสั่งด้านล่างโดยเปลี่ยน `my_table` เป็นชื่อตารางใน schema `public` ที่ต้องการเปิด
+สคริปต์ให้สิทธิ์ `SELECT`, `INSERT` และ `UPDATE` กับตารางที่มีอยู่ใน `emr`, `facility`, `hr`, `master` และ `orders` ระบุชื่อ schema เมื่อเรียกเครื่องมือกับตารางในกลุ่มนี้ และรันสคริปต์อีกครั้งเมื่อเพิ่มตารางในกลุ่มนี้
+
+หากต้องการเปิดให้อ่านและเขียนตารางใน `public` ให้เข้า `psql` ด้วย `docker compose exec postgres psql -U admin -d my_database` แล้วรันคำสั่งด้านล่างโดยเปลี่ยน `my_table` เป็นชื่อตารางที่ต้องการเปิด
 
 ```sql
 GRANT SELECT, INSERT, UPDATE ON TABLE public.my_table TO mcp_reader;

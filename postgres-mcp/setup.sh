@@ -26,7 +26,14 @@ ALTER ROLE mcp_reader WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
 ALTER ROLE mcp_reader SET default_transaction_read_only = off;
 GRANT CONNECT ON DATABASE my_database TO mcp_reader;
 GRANT USAGE ON SCHEMA public TO mcp_reader;
-CREATE SCHEMA IF NOT EXISTS mcp_workspace;
-GRANT USAGE, CREATE ON SCHEMA mcp_workspace TO mcp_reader;
+SELECT format(
+  'GRANT USAGE ON SCHEMA %I TO mcp_reader;
+   GRANT SELECT, INSERT, UPDATE ON ALL TABLES IN SCHEMA %I TO mcp_reader;
+   GRANT USAGE ON ALL SEQUENCES IN SCHEMA %I TO mcp_reader',
+  nspname, nspname, nspname
+)
+FROM pg_namespace
+WHERE nspname IN ('emr', 'facility', 'hr', 'master', 'orders')
+\gexec
 COMMIT;
 SQL
