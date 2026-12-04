@@ -121,6 +121,34 @@ npm run dev
 
 เปิด `http://localhost:5173` สำหรับหน้าแอป และใช้ `http://localhost:3001/health` ตรวจ backend ถ้าเปลี่ยน host หรือ port ให้ปรับค่าใน `.env` และ URL ฝั่ง frontend ใน [keycloak.js](frontend/src/services/keycloak.js) ให้ตรงกัน ตั้ง `APP_REGISTRATION_URL` ให้ชี้ไปที่ `<BACKEND_URL>/auth/register` หากใช้ backend คนละ URL กับค่าเริ่มต้นของ Compose
 
+## PostgreSQL MCP สำหรับ Codex
+
+MCP ใช้ stdio และเชื่อม PostgreSQL ใน Docker ผ่าน `127.0.0.1:5434` ด้วยบัญชี `mcp_reader` ที่สร้างตารางใน schema `mcp_workspace` และเขียนข้อมูลตามสิทธิ์ที่ได้รับ ใช้ Node.js 24 แล้วรันจาก root ของ repo
+
+```sh
+docker compose up -d postgres
+npm --prefix postgres-mcp ci
+sh postgres-mcp/setup.sh
+```
+
+สคริปต์ตั้งค่าบัญชีในฐานข้อมูลเดิมได้และเก็บรหัสผ่านที่สร้างไว้ใน `postgres-mcp/.env` ซึ่ง Git ignore ไว้แล้ว เพิ่ม MCP ใน Codex ด้วยคำสั่งนี้จาก root ของ repo
+
+```sh
+codex mcp add postgres-local -- "$(command -v node)" "--env-file=$PWD/postgres-mcp/.env" "$PWD/postgres-mcp/server.mjs"
+```
+
+เปิดแชตใหม่แล้วเรียก `postgres_status` เพื่อตรวจการเชื่อมต่อ ชุดเครื่องมือมี `list_tables` สำหรับดูตารางที่เข้าถึงได้, `describe_table` สำหรับดูคอลัมน์ และ `read_table` สำหรับอ่านตัวอย่างสูงสุด 100 แถวต่อครั้ง
+
+ใช้ `create_table` สร้างตารางใน `mcp_workspace` โดยระบบเพิ่ม primary key ชื่อ `id` ให้อัตโนมัติ ใช้ `insert_row` เพิ่มข้อมูล และ `update_row` แก้ไขทีละแถวด้วย primary key แบบคอลัมน์เดียว เมื่อใช้เครื่องมือกับตารางที่สร้างใหม่ ให้ระบุ `schema: "mcp_workspace"`
+
+หากต้องการเปิดให้อ่านและเขียนตารางเดิม ให้เข้า `psql` ด้วย `docker compose exec postgres psql -U admin -d my_database` แล้วรันคำสั่งด้านล่างโดยเปลี่ยน `my_table` เป็นชื่อตารางใน schema `public` ที่ต้องการเปิด
+
+```sql
+GRANT SELECT, INSERT, UPDATE ON TABLE public.my_table TO mcp_reader;
+```
+
+หากคอลัมน์ใช้ `serial` ให้เพิ่มสิทธิ์ `USAGE` บน sequence ที่เป็นค่าเริ่มต้นของคอลัมน์นั้นด้วย
+
 ## เพิ่ม Client ใหม่ใน Keycloak
 
 ### Client สำหรับ Login และ Register
