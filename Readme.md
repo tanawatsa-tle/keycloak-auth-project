@@ -8,7 +8,7 @@
 | --- | --- |
 | [frontend/src](frontend/src) | หน้าจอใน `pages/`, ส่วนใช้ซ้ำใน `components/`, การโหลดข้อมูลใน `hooks/`, API client ใน `services/` และ CSS ใน `styles/` |
 | [backend/src/controllers](backend/src/controllers) | API แยกเป็น Auth, Profile, Care, Admin, HIS และ Hospital |
-| [backend/src/controllers/hospital](backend/src/controllers/hospital) | แยกตามงานของผู้ใช้ ได้แก่ ผู้ป่วย แพทย์และพยาบาล ทะเบียน OPD หอผู้ป่วย เภสัชกร และ Admin/HR |
+| [backend/src/controllers/hospital](backend/src/controllers/hospital) | แยกตามงานของผู้ใช้ ได้แก่ ผู้ป่วย คิวคัดกรองพยาบาล งานตรวจแพทย์ ทะเบียน OPD หอผู้ป่วย เภสัชกร และ Admin/HR |
 | [backend/src/repositories](backend/src/repositories) | เชื่อม PostgreSQL และจัดการ query กับ transaction ที่ใช้ร่วมกัน |
 | [backend/src/services](backend/src/services) | จัดการ audit และบันทึกการเปิดดูผู้ป่วย |
 | [backend/prisma/migrations](backend/prisma/migrations) | migrations ของ PostgreSQL |
@@ -27,9 +27,11 @@ flowchart LR
     Google["Google Identity Provider"]
     Microsoft["Microsoft Entra ID"]
     Data["Keycloak Docker volume"]
+    PG["PostgreSQL<br/>Hospital data"]
 
     Web -->|"JSON API + session cookie"| API
     API -->|"Read and write session"| Store
+    API -->|"SQL via pg"| PG
     API -->|"OIDC discovery and code exchange"| KC
     API -->|"Service account token and Admin REST API"| KC
     Web -.->|"Browser redirects for login, registration and logout"| KC
@@ -42,7 +44,7 @@ flowchart LR
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | [backend/src/server.js](backend/src/server.js) | เริ่ม NestJS, เชื่อม Keycloak และประกอบ controllers |
 | [Dashboards.jsx](frontend/src/pages/Dashboards.jsx) | แสดงหน้า Patient, หน้าร่วม Doctor และ Nurse และหน้า Admin |
-| [AdminUsers.jsx](frontend/src/pages/AdminUsers.jsx) | แสดงรายการผู้ใช้แบบแบ่งหน้าและฟอร์มเพิ่มหรือลบบัญชีสำหรับแอดมิน |
+| [AdminUsers.jsx](frontend/src/pages/AdminUsers.jsx) | ค้นหาและแบ่งหน้ารายชื่อผู้ใช้ พร้อมหน้าต่างแก้บัญชีสำหรับแอดมิน |
 | [keycloak.js](frontend/src/services/keycloak.js) | เริ่ม Login และ Logout ผ่าน backend และส่ง session cookie ไปกับ API requests |
 | [ธีม app-registration](keycloak/themes/app-registration/login/theme.properties) | สืบทอด UI ของ `keycloak.v2` พร้อมลิงก์ Register และปุ่มสมัครด้วย Google หรือ Microsoft |
 | [docker-compose.yml](docker-compose.yml) | รัน Keycloak, mount ธีม และเก็บข้อมูล Keycloak ใน named volume |
@@ -93,9 +95,19 @@ flowchart TD
 | `POST /api/care/patients/:id/view` | Realm Role `doctor` หรือ `nurse` | เปิดโปรไฟล์ผู้ป่วยตามขอบเขตที่ได้รับมอบหมายและบันทึกการเข้าดู |
 | `POST /api/admin/users/:id/roles` | Realm Role `admin` | เพิ่ม Realm Role `patient`, `doctor`, `nurse` หรือ `admin` ให้ผู้ใช้ |
 | `GET /api/admin/audit?first=0&filter=all&search=` | Realm Role `admin` | Search and filter retained audit events, 20 per page |
-| `GET /api/admin/users?first=0` | Realm Role `admin` | รายการผู้ใช้หน้าละ 20 รายการ                                                  |
+| `GET /api/admin/users?first=0&search=` | Realm Role `admin` | ค้นหาจาก username ชื่อ นามสกุล หรืออีเมล และแบ่งหน้าละ 20 รายการ |
 | `POST /api/admin/users`        | Realm Role `admin` | สร้างบัญชีด้วยรหัสผ่านชั่วคราวที่ต้องเปลี่ยนเมื่อเข้าสู่ระบบ                  |
-| `DELETE /api/admin/users/:id`  | Realm Role `admin` | ลบบัญชีที่เลือก โดย backend ปฏิเสธการลบบัญชีของผู้เรียกเอง                    |
+| `PUT /api/admin/users/:id/profile` | Realm Role `admin` | แก้ username ชื่อ นามสกุล และอีเมล |
+| `PUT /api/admin/users/:id/department` | Realm Role `admin` | เปลี่ยนแผนกของบัญชีที่ผูกกับทะเบียนบุคลากร |
+| `PUT /api/admin/users/:id/password` | Realm Role `admin` | ตั้งรหัสผ่านชั่วคราว |
+| `PUT /api/admin/users/:id/status` | Realm Role `admin` | ระงับหรือเปิดใช้งานบัญชี |
+| `DELETE /api/admin/users/:id` | Realm Role `admin` | ลบบัญชีที่ยังไม่ผูกกับทะเบียนบุคลากรหรือผู้ป่วย โดยแอดมินลบบัญชีตนเองไม่ได้ |
+| `GET /api/hospital/access` | มีเซสชันแอป | คืนหน้าที่เข้าได้ ประเภทบุคลากร และชื่อแผนก |
+| `GET /api/hospital/triage` | พยาบาล | ดูจำนวนคนรอ เคสที่ตนรับอยู่ และรายการแผนก |
+| `POST /api/hospital/triage/next` | พยาบาล | เรียกผู้ป่วยรายถัดไปเมื่อพยาบาลยังไม่มีเคสคัดกรอง |
+| `POST /api/hospital/triage/:visitId/send` | พยาบาลเจ้าของเคส | บันทึก Vital signs ที่กรอกและส่งผู้ป่วยเข้าคิวแผนก |
+| `POST /api/hospital/opd/consultation/queue/next` | แพทย์ | เรียกคนถัดไปเมื่อแผนกยังไม่มีเคสกำลังตรวจ |
+| `GET /api/hospital/history/:patientId` | แพทย์หรือพยาบาล | ดูประวัติการตรวจ Completed ตามขอบเขตสิทธิ์ |
 
 ## เริ่มระบบ local
 
@@ -145,7 +157,7 @@ Backend ใช้ NestJS บน Express adapter เพื่อรองรั�
 ตั้ง `HOSPITAL_DATABASE_URL` ใน `backend/.env` ให้ชี้ไปยัง PostgreSQL ของโรงพยาบาล Prisma จัดการ schema ทั้งห้า ส่วน backend ใช้คำสั่ง SQL และ transaction ผ่าน `pg` ตามเดิม
 
 - **ฐานใหม่ที่ยังไม่มีตารางโรงพยาบาล** ใช้ `npm run db:migrate` จาก `backend` ด้วยบัญชีที่มีสิทธิ์สร้าง schema และตาราง
-- **ฐานเดิมที่สร้างด้วย `database/hospital.sql`** ตรวจว่าโครงสร้างตรงกับ migration `0_hospital_baseline` ก่อน โดยคอลัมน์ `emr.patients.is_active` จะมีอยู่แล้วก็ได้ จากนั้นใช้ `npm run db:baseline` ครั้งแรกเพื่อบันทึก baseline แล้วรัน `npm run db:migrate` เพื่อเพิ่มคอลัมน์สถานะผู้ป่วยหากยังไม่มี
+- **ฐานเดิมที่สร้างด้วย `database/hospital.sql`** ตรวจว่าโครงสร้างตรงกับ migration `0_hospital_baseline` ก่อน โดยคอลัมน์ `emr.patients.is_active` จะมีอยู่แล้วก็ได้ จากนั้นใช้ `npm run db:baseline` ครั้งแรกเพื่อบันทึก baseline แล้วรัน `npm run db:migrate` เพื่อใช้ migrations ที่ยังค้าง รวมถึงสถานะบัญชีผู้ป่วยและคิวพยาบาล
 - ตรวจสถานะด้วย `npm run db:status` เมื่อต้องการพัฒนา migration ใหม่ ให้แก้ `backend/prisma/schema.prisma` แล้วใช้ `npm run db:migrate:dev -- --name ชื่อการเปลี่ยนแปลง` บนฐานพัฒนา Prisma ใช้ shadow database สำหรับขั้นตอนนี้
 
 หากบัญชีที่ backend ใช้มีสิทธิ์จำกัด ให้กำหนด `HOSPITAL_DATABASE_URL` ของบัญชีที่มีสิทธิ์ DDL ใน shell ที่ใช้รัน migration โดยเฉพาะ
@@ -207,24 +219,31 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 | หน้า | ข้อมูลและขอบเขต |
 | --- | --- |
 | `/opd-registration` | เสมียนเวชระเบียนและพยาบาลค้นหาคิว OPD ด้วย HN หรือเลขบัตรประชาชนภายในแผนก |
-| `/doctor-consultation` | แพทย์และพยาบาลใช้หน้าร่วมกัน ดูคิว ประวัติในแผนก ผลแล็บ และข้อมูลแพ้ยาที่บันทึกไว้ |
-| `/wards/:wardId/dashboard` | ผังเตียงตามวอร์ดที่ได้รับมอบหมาย แพทย์และ PT เห็นข้อมูลระบุตัวผู้ป่วยเฉพาะเคสที่ตนดูแล |
+| `/nurse-triage` | พยาบาลรับคิวทีละคน กรอก Vital signs และส่งผู้ป่วยไปแผนก |
+| `/doctor-consultation` | ดูคิว OPD ของแผนก แพทย์เรียกคิวและบันทึก SOAP หรือสั่งยาเมื่อเคสอยู่ระหว่างตรวจ |
+| `/patient-care-history` | แพทย์และพยาบาลดูเฉพาะการตรวจ Completed ตามขอบเขตสิทธิ์ |
+| `/wards/:wardId/dashboard` | ผังเตียงตามวอร์ดที่ได้รับมอบหมาย แพทย์เห็นข้อมูลระบุตัวผู้ป่วยเฉพาะเคสที่ตนดูแล |
 | `/wards/:wardId/mar` | พยาบาลดูรายการให้ยาของผู้ป่วยปัจจุบันในวอร์ด แพทย์และเภสัชกรดูรายการที่มีผลบันทึกแล้ว |
 | `/pharmacy/dispense` | เภสัชกรดูคิวใบสั่งยาที่ยังรอจ่าย |
-| `/admin/settings` | ผู้ดูแลและ HR ดูทะเบียนบุคลากร วอร์ด ห้อง และรายการบริการ ผู้ดูแลจัดการบัญชีเดิมได้ที่ `/admin/users` |
+| `/admin/settings` | ผู้ดูแลและ HR ดูทะเบียนบุคลากร วอร์ด ห้อง และรายการบริการ ผู้ดูแลจัดการบัญชีได้ที่ `/admin/overview` |
 | `/my-health` | ผู้ป่วยดู HN ประวัติการตรวจ ผลวินิจฉัย และยาที่จ่ายแล้วของตนเอง |
 
 Login และ Refresh session ติดต่อ Keycloak เพื่อรับ token ส่วนหน้าข้อมูลโรงพยาบาลอ่าน PostgreSQL โดยใช้ `staff_id` หรือ `patient_id` จาก claims และตรวจว่าแถวข้อมูลผูกกับ `sub` เดียวกัน ให้ตั้ง protocol mapper ของ Login client สำหรับทั้งสอง claim และจำกัดสิทธิ์แก้ attribute ให้แอดมิน
 
-1. สร้าง Realm Roles ชื่อ `patient`, `doctor`, `nurse` และ `admin` แล้ว assign ผ่าน **Admin → User management → Assign** หรือ **Keycloak → Users → Role mapping** ออกจากระบบแล้วเข้าใหม่หลังเปลี่ยน Role หากบัญชีมีหลาย Role แอปจะเลือกตามลำดับ Admin → Doctor → Nurse → Patient
+1. สร้าง Realm Roles ชื่อ `patient`, `doctor`, `nurse` และ `admin` แล้ว assign ผ่าน **Admin → Users → Edit → Assign role** หรือ **Keycloak → Users → Role mapping** ออกจากระบบแล้วเข้าใหม่หลังเปลี่ยน Role หากบัญชีมีหลาย Role แอปจะเลือกตามลำดับ Admin → Doctor → Nurse → Patient
 2. สำหรับ Audit log ให้เพิ่ม `realm-management/view-events` ให้ service account และ scope mapping ของ profile client จากนั้นเปิด **Realm settings → Events → Admin events settings → Save events** เปิด **User events settings → Save events** ด้วยเพื่อบันทึกเหตุการณ์ผู้ใช้ เช่น LOGIN, LOGIN_ERROR และ LOGOUT หน้า Admin → Audit log รวมเหตุการณ์ทั้งสองแบบและกรองประเภทได้ [คู่มือ Keycloak Admin Events](https://www.keycloak.org/docs/26.0.8/server_admin/index.html#_auditing_admin_events)
 3. กำหนดทีมแพทย์ผ่าน `emr.admission_care_team` และวอร์ดพยาบาลผ่าน `hr.ward_staff_assignments`
 
-Doctor และ Nurse ใช้หน้า `/doctor-consultation` ร่วมกัน รายชื่อของแพทย์อิงทีมดูแลของ admission ส่วนรายชื่อพยาบาลอิงวอร์ดที่ได้รับมอบหมายและยังมีผล
+#### คิว OPD จากพยาบาลถึงแพทย์
+
+1. เคส OPD ใหม่ที่เข้าคิวเริ่มที่ `TRIAGE_WAITING` พยาบาลกด **Next queue** เพื่อรับเคสเป็น `IN_TRIAGE` และรับได้ทีละหนึ่งเคสต่อคน
+2. พยาบาลเลือกแผนกใน **Send to department** และกรอก Vital signs ตามที่วัดได้ ระบบบันทึกค่ากับ `visit_id` ใน `emr.vital_signs` พร้อมส่งเคสเป็น `WAITING` ในแผนกที่เลือก
+3. แพทย์กด **Next queue** เพื่อเริ่ม `IN_CONSULTATION` เมื่อแผนกไม่มีเคสกำลังตรวจ เคส Waiting เปิดดูรายละเอียดได้ ส่วนฟอร์มบันทึกแสดงเมื่อผู้ใช้มีสิทธิ์บันทึกเคส In consultation
+4. หน้า Consult แสดง **Latest recorded vital signs** เหนือ **Medication order** แพทย์กด **Edit** เพื่อแก้ค่าแล้วกด **Save consultation** ระบบเพิ่มบันทึกใหม่และเก็บค่าเดิมไว้ในประวัติ การจบเคสโดยไม่มีใบสั่งยาจะเปลี่ยนเป็น `COMPLETED` ส่วนการส่งใบสั่งยาจะเปลี่ยนเป็น `PHARMACY`
 
 การสร้างบุคลากรต้องมี `ROLE_STAFF` และ `ROLE_<staff_type>` ใน Keycloak พร้อม Department ID จาก Hospital DB หากเปิดใช้งานไม่สำเร็จกด **Activate** ซ้ำได้ การระงับบัญชีผู้ป่วยที่ผูก HN ต้องใช้ migration สถานะผู้ป่วยตามหัวข้อ Prisma migrations บัญชีฐานข้อมูลต้องมีสิทธิ์เขียน `hr.staff` และอัปเดต `emr.patients` เพื่อจัดการบัญชี รหัสผ่านอยู่ใน Keycloak
 
-เมื่อแพทย์หรือพยาบาลกด **View details** ระบบตรวจ role claim และขอบเขตผู้ป่วยอีกครั้ง แล้วบันทึกเหตุการณ์ `VIEW_PATIENT_DETAILS` พร้อมบัญชีผู้เปิดดูและรหัสผู้ป่วยไว้ใน SQLite และแสดงใน **Admin → Audit log → User events** ไฟล์เริ่มต้นอยู่ที่ `backend/patient-view-log.sqlite` ตั้ง `PATIENT_VIEW_LOG_PATH` ได้หากต้องการใช้ตำแหน่งจัดเก็บอื่น
+เมื่อแพทย์หรือพยาบาลเปิดรายละเอียดจากหน้า Consult หรือ Patient care history ระบบตรวจ role claim และขอบเขตผู้ป่วยอีกครั้ง แล้วบันทึกเหตุการณ์ `VIEW_PATIENT_DETAILS` พร้อมบัญชีผู้เปิดดูและรหัสผู้ป่วยไว้ใน SQLite และแสดงใน **Admin → Audit log → User events** ไฟล์เริ่มต้นอยู่ที่ `backend/patient-view-log.sqlite` ตั้ง `PATIENT_VIEW_LOG_PATH` ได้หากต้องการใช้ตำแหน่งจัดเก็บอื่น
 
 ### HIS API สำหรับระบบภายนอก
 
@@ -252,7 +271,7 @@ Doctor และ Nurse ใช้หน้า `/doctor-consultation` ร่วม
 
 หน้าพอร์ทัล อ่านชื่อ นามสกุล และอีเมลจาก token ที่ Keycloak ออกให้แอป โดยใช้ ID token เป็นหลักและ Access token เป็นค่าสำรอง ถ้าไม่มีค่าในทั้งสอง token หน้าพอร์ทัล จะแสดง `—`
 
-**Department** ในโปรไฟล์แสดง claim `department` จาก Keycloak หากตั้ง mapper ไว้ ส่วนสิทธิ์ดูคิวใช้แผนกใน `hr.staff`
+**Department** ใน Profile อ่านจาก `hr.staff.dept_id` ที่เชื่อมกับ `hr.departments.dept_id` ชื่อแผนกมาจาก `GET /api/hospital/access` ซึ่งเป็นสังกัดเดียวกับที่ใช้กำหนดคิว OPD
 
 **สถานะการแมป `userType`** Compose เปิด Identity Brokering API V2 แล้ว ส่วนการอ่าน `userType` จาก Graph และ assign `entra-member` หรือ `entra-guest` ยังเป็นงานที่จะเพิ่มใน backend [คู่มือ Identity Brokering API V2](https://www.keycloak.org/docs/26.8.2/server_development/#_identity_broker_token_retrieval)
 
