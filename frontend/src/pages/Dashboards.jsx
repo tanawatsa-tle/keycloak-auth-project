@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import keycloak from "../services/keycloak";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
-import { HealthRecords } from "./HospitalPages";
+import { HealthRecords } from "./hospital/HospitalPages";
 import AdminUsers from "./AdminUsers";
-import Pagination from "./Pagination";
-import "../App.css";
+import Pagination from "../components/Pagination";
+import "../styles/App.css";
 
 const titles = { patient: "Patient portal", doctor: "Clinical workspace", nurse: "Clinical workspace", staff: "Staff workspace", admin: "Administration" };
 const sections = {

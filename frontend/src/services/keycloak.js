@@ -1,15 +1,4 @@
-
-const BACKEND_URL = "http://localhost:3001";
-
-async function request(path, options) {
-  const response = await fetch(`${BACKEND_URL}${path}`, {
-    ...options,
-    credentials: "include",
-  });
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.message || "The request failed.");
-  return data;
-}
+import { BACKEND_URL, request } from "./api-client";
 
 const keycloak = {
   // Redirect user to Keycloak login through backend
@@ -76,19 +65,6 @@ const keycloak = {
 
   getCare() {
     return request("/api/care");
-  },
-
-  getHospitalAccess() {
-    return request("/api/hospital/access");
-  },
-
-  getHospitalData(path, signal, body) {
-    return request(`/api/hospital/${path}`, body === undefined ? { signal } : {
-      signal,
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    });
   },
 
   viewPatient(id) {

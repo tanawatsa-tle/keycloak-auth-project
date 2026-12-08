@@ -177,9 +177,9 @@ try {
   const sqlValue = (value) => value == null ? "NULL" : "'" + String(value).replaceAll("'", "''") + "'";
   const values = accounts.map((a) => [a.ordinal,a.id,a.username,a.firstName,a.lastName,a.staffId,a.deptId,a.staffType,a.license,a.patientId]
     .map(sqlValue).join(",")).map((row) => "(" + row + ")").join(",\n");
-  const ddl = readFileSync(new URL("./hospital.sql", import.meta.url), "utf8");
-  const mock = readFileSync(new URL("./mock.sql", import.meta.url), "utf8");
-  const patient043 = readFileSync(new URL("./mock-patient-043.sql", import.meta.url), "utf8");
+  const ddl = readFileSync(new URL("../hospital.sql", import.meta.url), "utf8");
+  const mock = readFileSync(new URL("../seeds/mock.sql", import.meta.url), "utf8");
+  const patient043 = readFileSync(new URL("../seeds/mock-patient-043.sql", import.meta.url), "utf8");
   console.log(psql(`BEGIN;
 DROP SCHEMA IF EXISTS orders,emr,facility,hr,master,mcp_workspace CASCADE;
 ${ddl}

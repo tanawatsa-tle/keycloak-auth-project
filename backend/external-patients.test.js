@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
-import { externalPatientsController } from "./external-patients.js";
+import { externalPatientsController } from "./src/controllers/his.js";
 
 test("HIS patient read accepts authorized access tokens and returns only the patient summary", async (t) => {
   const audience = "his-api";

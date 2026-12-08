@@ -50,7 +50,7 @@ export function defineController(tag, { prefix = "", security, middleware = [], 
         if (scheme) {
           ApiSecurity(scheme)(prototype, name, descriptor);
           ApiResponse({ status: 401, description: "Authentication required" })(prototype, name, descriptor);
-          if (["HIS", "Hospital", "Admin", "Care"].includes(tag)) {
+          if (prefix === "/api/hospital" || ["HIS", "Admin", "Care"].includes(tag)) {
             ApiResponse({ status: 403, description: "Permission denied" })(prototype, name, descriptor);
           }
         }
@@ -102,6 +102,9 @@ const documentation = {
   "POST /api/care/patients/:id/view": { body: {} },
   "POST /api/hospital/opd/:page": { body: { search: { ...string, maxLength: 20 } } },
   "POST /api/hospital/opd/consultation/:visitId": { body: {
-    note: { type: "object" }, medications: { type: "array", items: { type: "object" } }, finish: { type: "boolean" },
+    note: { type: "object" }, vitals: { type: "object", properties: Object.fromEntries(
+      ["temperature", "systolic", "diastolic", "pulse", "respiratoryRate", "spo2", "weight", "height", "painScore"]
+        .map((field) => [field, { type: "number" }]),
+    ) }, medications: { type: "array", items: { type: "object" } }, finish: { type: "boolean" },
   } },
 };

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import keycloak from "../services/keycloak";
-import Pagination from "./Pagination";
+import Pagination from "../components/Pagination";
 
 const portalRoles = ["patient", "doctor", "nurse", "admin"];
 const staffTypes = ["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "PT", "WARD_CLERK", "REGISTRAR", "HR"];

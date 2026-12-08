@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import keycloak from "../services/keycloak";
+import { hospital } from "../services/hospital";
 import { Dashboard, PersonalInformation, PatientPage, AdminPage, AuditPage } from "../pages/Dashboards";
-import { PharmacyPage, RegistrationPage, SettingsPage, WardPage, ConsultationPage, PatientHistoryPage } from "../pages/HospitalPages";
+import { PharmacyPage, RegistrationPage, SettingsPage, WardPage, ConsultationPage, PatientHistoryPage } from "../pages/hospital/HospitalPages";
 
 function AppRoutes() {
   const [user, setUser] = useState(null);
@@ -17,7 +18,7 @@ function AppRoutes() {
         keycloak.login();
         return;
       }
-      const hospitalAccess = await keycloak.getHospitalAccess().catch(() => null);
+      const hospitalAccess = await hospital.getHospitalAccess().catch(() => null);
       if (!active) return;
       setAccess(hospitalAccess);
       setUser(currentUser);

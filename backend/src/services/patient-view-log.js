@@ -6,7 +6,7 @@ let database;
 
 function getDatabase() {
   if (database) return database;
-  const path = process.env.PATIENT_VIEW_LOG_PATH ?? fileURLToPath(new URL("./patient-view-log.sqlite", import.meta.url));
+  const path = process.env.PATIENT_VIEW_LOG_PATH ?? fileURLToPath(new URL("../../patient-view-log.sqlite", import.meta.url));
   closeSync(openSync(path, "a", 0o600));
   const db = new DatabaseSync(path);
   db.exec(`

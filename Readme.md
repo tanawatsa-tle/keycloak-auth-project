@@ -1,13 +1,27 @@
 # คู่มือนักพัฒนา Keycloak Auth Project
 
-โปรเจกต์นี้ใช้ React แสดงพอร์ทัลตาม Realm Role, Express ดูแลเซสชันและ API และ Keycloak จัดการการสมัคร การเข้าสู่ระบบ และบัญชีผู้ใช้ คู่มือนี้ใช้ค่าตัวอย่างของเครื่อง local ใน realm `my-hospital` และ Keycloak `26.8.2` ตาม Docker Compose
+โปรเจกต์นี้ใช้ React แสดงพอร์ทัลตาม Realm Role, NestJS บน Express ดูแลเซสชันและ API และ Keycloak จัดการการสมัคร การเข้าสู่ระบบ และบัญชีผู้ใช้ คู่มือนี้ใช้ค่าตัวอย่างของเครื่อง local ใน realm `my-hospital` และ Keycloak `26.8.2` ตาม Docker Compose
+
+## โครงสร้างโปรเจกต์
+
+| ตำแหน่ง | หน้าที่ |
+| --- | --- |
+| [frontend/src](frontend/src) | หน้าจอใน `pages/`, ส่วนใช้ซ้ำใน `components/`, การโหลดข้อมูลใน `hooks/`, API client ใน `services/` และ CSS ใน `styles/` |
+| [backend/src/controllers](backend/src/controllers) | API แยกเป็น Auth, Profile, Care, Admin, HIS และ Hospital |
+| [backend/src/controllers/hospital](backend/src/controllers/hospital) | แยกตามงานของผู้ใช้ ได้แก่ ผู้ป่วย แพทย์และพยาบาล ทะเบียน OPD หอผู้ป่วย เภสัชกร และ Admin/HR |
+| [backend/src/repositories](backend/src/repositories) | เชื่อม PostgreSQL และจัดการ query กับ transaction ที่ใช้ร่วมกัน |
+| [backend/src/services](backend/src/services) | จัดการ audit และบันทึกการเปิดดูผู้ป่วย |
+| [backend/prisma/migrations](backend/prisma/migrations) | migrations ของ PostgreSQL |
+| [database](database) | SQL schema เดิมใน `hospital.sql`, ข้อมูลตัวอย่างใน `seeds/` และเครื่องมือ local ใน `scripts/` |
+
+เส้นทาง Hospital ใช้คำนำหน้า `/api/hospital` ตามเดิม หน้า Consult ส่งบันทึก SOAP ไปที่ `POST /api/hospital/opd/consultation/:visitId` และแสดงบันทึกล่าสุดของผู้ตรวจใน visit นั้น
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     Web["React / Vite<br/>localhost:5173"]
-    API["Express / openid-client<br/>localhost:3001"]
+    API["NestJS / Express<br/>localhost:3001"]
     Store["Express session<br/>MemoryStore"]
     KC["Keycloak<br/>localhost:8080"]
     Google["Google Identity Provider"]
@@ -26,7 +40,7 @@ flowchart LR
 
 | ส่วน                                                                               | หน้าที่                                                                              |
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| [backend/server.js](backend/server.js) | ตั้งค่า OIDC, ตรวจ callback, เก็บเซสชัน, ส่งข้อมูลผู้ใช้ และเรียก Keycloak Admin API |
+| [backend/src/server.js](backend/src/server.js) | เริ่ม NestJS, เชื่อม Keycloak และประกอบ controllers |
 | [Dashboards.jsx](frontend/src/pages/Dashboards.jsx) | แสดงหน้า Patient, หน้าร่วม Doctor และ Nurse และหน้า Admin |
 | [AdminUsers.jsx](frontend/src/pages/AdminUsers.jsx) | แสดงรายการผู้ใช้แบบแบ่งหน้าและฟอร์มเพิ่มหรือลบบัญชีสำหรับแอดมิน |
 | [keycloak.js](frontend/src/services/keycloak.js) | เริ่ม Login และ Logout ผ่าน backend และส่ง session cookie ไปกับ API requests |
@@ -273,7 +287,7 @@ curl -fsS http://localhost:8080/realms/my-hospital/.well-known/openid-configurat
 ### ตรวจหลังแก้โค้ดหรือตั้งค่า
 
 ```sh
-node --check backend/server.js
+node --check backend/src/server.js
 npm --prefix frontend run lint
 npm --prefix frontend run build
 docker compose config --quiet

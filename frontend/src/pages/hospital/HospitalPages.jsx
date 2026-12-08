@@ -1,22 +1,12 @@
-import { Fragment, useEffect, useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import keycloak from "../services/keycloak";
-import Pagination, { PagedList } from "./Pagination";
-
-function useHospitalData(path, body) {
-  const [result, setResult] = useState(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    keycloak.getHospitalData(path, controller.signal, body).then((data) => {
-      if (!controller.signal.aborted) setResult({ path, body, data });
-    }).catch((error) => {
-      if (!controller.signal.aborted) setResult({ path, body, error: error.message });
-    });
-    return () => controller.abort();
-  }, [path, body]);
-
-  return result?.path === path && result.body === body ? result : { loading: true };
-}
+import { hospital } from "../../services/hospital";
+import useHospitalData from "../../hooks/useHospitalData";
+import { NoteFields, SavedNote } from "../../components/ConsultationNote";
+import { SavedVitals, VitalFields } from "../../components/ConsultationVitals";
+import { vitalFields } from "../../components/vital-fields";
+import { noteFields } from "../../components/consultation-note-fields";
+import Pagination, { PagedList } from "../../components/Pagination";
 
 function HospitalResult({ path, body, children }) {
   const result = useHospitalData(path, body);
@@ -56,6 +46,8 @@ const sectionColumns = {
   "Lab results": ["Visit (VN)", "Test", "Result", "Ordered"],
   "Doctor visits": ["Visit (VN)", "Visit time", "Type", "Department", "Doctor", "Chief complaint", "Status"],
   "Treatment notes": ["Visit (VN)", "Recorded", "Type", "Recorded by"],
+  "Vital signs": ["Visit (VN)", "Recorded", "Temperature (°C)", "Systolic (mmHg)", "Diastolic (mmHg)",
+    "Pulse (bpm)", "Respiratory rate (/min)", "SpO₂ (%)", "Weight (kg)", "Height (cm)", "Pain score"],
   "Dispensed medications": ["Visit (VN)", "Medication", "Quantity", "Instructions", "Frequency", "Dispensed"],
   Staff: ["Staff", "Role", "Department", "Active"],
   Departments: ["Department ID", "Department"],
@@ -82,6 +74,28 @@ function Cell({ column, value }) {
   }
   if (column === "Price" || column === "Daily rate") return currencyFormat.format(value);
   return String(value);
+}
+
+function sortByDate(rows, field, order) {
+  const direction = order === "oldest" ? 1 : -1;
+  return rows.toSorted((left, right) => {
+    const time = (row) => row[field] ? Date.parse(row[field]) : NaN;
+    const a = time(left);
+    const b = time(right);
+    if (Number.isNaN(a)) return Number.isNaN(b) ? 0 : 1;
+    if (Number.isNaN(b)) return -1;
+    return (a - b) * direction;
+  });
+}
+
+function HistoryOrder({ order, onChange }) {
+  return <label className="hospital-filter">
+    Sort by date
+    <select value={order} onChange={(event) => onChange(event.target.value)}>
+      <option value="latest">Latest first</option>
+      <option value="oldest">Oldest first</option>
+    </select>
+  </label>;
 }
 
 function DataTable({ title, rows, columns = sectionColumns[title], empty = "No records to display.", visitLink, filterStatus }) {
@@ -180,16 +194,11 @@ export function ConsultationPage() {
   </>;
 }
 
-const noteFields = [
-  ["subjective", "Subjective", "Symptoms and history"],
-  ["objective", "Objective", "Exam findings and observations"],
-  ["assessment", "Assessment", "Clinical assessment"],
-  ["plan", "Plan", "Treatment and follow-up"],
-];
-
 const draftPageSize = 4;
 
-function ConsultationForm({ path, patient, medications, canRecord, canPrescribe }) {
+function ConsultationForm({ path, patient, medications, canRecord, canPrescribe, latestNote, latestVitals }) {
+  const [savedNote, setSavedNote] = useState(latestNote);
+  const [savedVitals, setSavedVitals] = useState(latestVitals);
   const [orders, setOrders] = useState([]);
   const [draftPage, setDraftPage] = useState(1);
   const draftPageCount = Math.ceil(orders.length / draftPageSize);
@@ -219,6 +228,10 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe 
     const form = event.currentTarget;
     const input = new FormData(form);
     const note = Object.fromEntries(noteFields.map(([name]) => [name, input.get(name)]));
+    const vitals = Object.fromEntries(vitalFields.flatMap(({ name }) => {
+      const value = input.get(name);
+      return value ? [[name, Number(value)]] : [];
+    }));
     const invalidIndex = orders.findIndex(({ id, quantity, instructions }) =>
       !id || !/^[0-9]{1,8}(\.[0-9]{1,2})?$/.test(quantity) || Number(quantity) <= 0 || !instructions.trim());
     if (invalidIndex !== -1) {
@@ -230,14 +243,16 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe 
     setSaving(true);
     setMessage(null);
     try {
-      const result = await keycloak.getHospitalData(path, undefined, JSON.stringify({
-        note, medications: items, finish: event.nativeEvent.submitter?.value === "finish",
+      const result = await hospital.getHospitalData(path, undefined, JSON.stringify({
+        note, vitals, medications: items, finish: event.nativeEvent.submitter?.value === "finish",
       }));
       setStatus(result.status);
+      if (result.savedNote) setSavedNote(result.savedNote);
+      if (result.savedVitals) setSavedVitals(result.savedVitals);
       setMessage({ text: {
         PHARMACY: "Medication order sent to the pharmacy queue.",
         COMPLETED: "Consultation completed.",
-        IN_CONSULTATION: "Consultation note saved.",
+        IN_CONSULTATION: "Consultation records saved.",
       }[result.status] });
       form.reset();
       setOrders([]);
@@ -259,15 +274,11 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe 
     </section>
     {message && <p className={`dashboard-section ${message.error ? "dashboard-error" : ""}`}
       role={message.error ? "alert" : "status"}>{message.text}</p>}
+    {savedVitals && <SavedVitals vitals={savedVitals} />}
+    {savedNote && <SavedNote note={savedNote} />}
     {editable ? <form className="consultation-form" onSubmit={save}>
-      <fieldset className="dashboard-section" disabled={saving}>
-        <legend>Consultation note</legend>
-        <div className="clinical-fields">
-          {noteFields.map(([name, label, placeholder]) => <label key={name}>{label}
-            <textarea name={name} maxLength={5000} rows={4} placeholder={placeholder} />
-          </label>)}
-        </div>
-      </fieldset>
+      <VitalFields disabled={saving} />
+      <NoteFields disabled={saving} />
       {canPrescribe && <fieldset className="dashboard-section" disabled={saving}>
         <legend>Medication order</legend>
         {!medications.length && <p>No medications are configured in the catalog.</p>}
@@ -292,12 +303,13 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe 
       </fieldset>}
       <div className="clinical-actions">
         <button type="submit" className="primary-button" disabled={saving}>
-          {saving ? "Saving…" : orders.length ? "Save and send to pharmacy" : "Save note"}
+          {saving ? "Saving…" : orders.length ? "Save and send to pharmacy" : "Save consultation"}
         </button>
         {canPrescribe && !orders.length && <button type="submit" value="finish" disabled={saving}>Complete visit</button>}
       </div>
     </form> : !message && <p className="dashboard-section">
-      {status === "PHARMACY" ? "This visit is in the pharmacy queue." : "This visit is assigned to another doctor."}
+      {status === "PHARMACY" ? "This visit is in the pharmacy queue." :
+        status === "COMPLETED" ? "This consultation is complete." : "This visit is assigned to another doctor."}
     </p>}
   </>;
 }
@@ -305,7 +317,7 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe 
 export function PatientHistoryPage() {
   const { patientId } = useParams();
   return <>
-    <Heading title="Patient care history">{patientId ? "Review records from visits within your care scope." : "Select a patient to review their treatment history."}</Heading>
+    <Heading title="Patient care history">{patientId ? "Review completed visits within your care scope." : "Select a patient to review their completed visits."}</Heading>
     {patientId && <Link className="clinical-back" to="/patient-care-history">Back to patients</Link>}
     <HospitalResult path={patientId ? `history/${encodeURIComponent(patientId)}` : "history"}>
       {({ patient, sections, patients }) => patient ? <>
@@ -320,20 +332,26 @@ export function PatientHistoryPage() {
 
 function HistoryPatients({ patients }) {
   const [search, setSearch] = useState("");
+  const [order, setOrder] = useState("latest");
   const query = search.trim().toLocaleLowerCase();
-  const matches = patients.filter(({ name, hn }) =>
-    name.toLocaleLowerCase().includes(query) || hn.toLocaleLowerCase().includes(query));
+  const matches = sortByDate(patients.filter(({ name, hn }) =>
+    name.toLocaleLowerCase().includes(query) || hn.toLocaleLowerCase().includes(query)), "lastVisitAt", order);
   return <section className="dashboard-section">
-    <div className="section-heading"><h2>Patients</h2><p role="status">{matches.length} patients</p></div>
+    <div className="section-heading">
+      <div><h2>Patients</h2><p role="status">{matches.length} patients</p></div>
+      <HistoryOrder order={order} onChange={setOrder} />
+    </div>
     <label className="clinical-search">Search by name or HN
       <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} />
     </label>
-    {matches.length ? <PagedList key={query} rows={matches} label="Patient history pages">{(page) =>
-      <ul className="patient-list">{page.map(({ name, hn }) => <li key={hn}>
-        <div><strong>{name}</strong><p>HN {hn}</p></div>
+    {matches.length ? <PagedList key={`${query}-${order}`} rows={matches} label="Patient history pages">{(page) =>
+      <ul className="patient-list">{page.map(({ name, hn, lastVisitAt }) => <li key={hn}>
+        <div><strong>{name}</strong><p>HN {hn}</p>
+          {lastVisitAt && <p>Last visit <Cell column="Visit time" value={lastVisitAt} /></p>}
+        </div>
         <Link to={`/patient-care-history/${encodeURIComponent(hn)}`} aria-label={`View history for ${name}, HN ${hn}`}>View history</Link>
       </li>)}</ul>
-    }</PagedList> : <p className="hospital-empty">{query ? "No matching patients." : "No patients in your care history."}</p>}
+    }</PagedList> : <p className="hospital-empty">{query ? "No matching patients." : "No patients with completed visits in your care history."}</p>}
   </section>;
 }
 

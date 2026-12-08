@@ -1,4 +1,4 @@
-import { defineController } from "./http-controller.js";
+import { defineController } from "../http/controller.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 export function requirePatientRead({ issuer, audience, clientId }) {

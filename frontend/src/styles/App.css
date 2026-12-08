@@ -241,3 +241,7 @@ th { color: var(--muted); white-space: nowrap; }
 .patient-visit-details { margin-top: 1rem; }
 .patient-visit-details .info-list { margin-top: 0; }
 .visit-details-toggle { margin-top: 0.75rem; color: var(--accent); font-weight: 600; }
+
+.note-hint { font-size: 0.875rem; font-weight: 400; }
+.saved-note dt { font-weight: 600; }
+.saved-note dd { margin: 0.35rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
