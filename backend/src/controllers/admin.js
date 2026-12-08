@@ -47,7 +47,7 @@ export function adminController({
   });
 
   const assignableRealmRoles = new Set(["patient", "doctor", "nurse", "admin"]);
-  const staffTypes = new Set(["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "PT", "WARD_CLERK", "REGISTRAR", "HR"]);
+  const staffTypes = new Set(["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "WARD_CLERK", "REGISTRAR", "HR"]);
 
   const validUserId = (id) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
   const accountError = (message, status = 502) => Object.assign(new Error(message), { status });

@@ -21,12 +21,21 @@ test("Hospital controllers mount together and a doctor can save SOAP fields and 
   const savedVitals = { ...vitals, recordedAt: savedNote.recordedAt };
   let inserted;
   let insertedVitals;
+  let visitStatus = "WAITING";
   const store = {
     staffFor: async ({ staffType }) => ({ staff_type: staffType, dept_id: 12, staff_id: 7 }),
     accountTransaction: async (work) => work({
       async query(sql, parameters) {
+        if (sql.includes("FROM hr.departments")) return { rows: [] };
+        if (sql.includes("SELECT 1 FROM emr.visits")) return { rowCount: Number(visitStatus === "IN_CONSULTATION") };
+        if (sql.includes("WITH next_visit")) {
+          assert.match(sql, /ORDER BY visit_datetime ASC/);
+          assert.deepEqual(parameters, [12, 7]);
+          visitStatus = "IN_CONSULTATION";
+          return { rows: [{ visitId: "VN-01" }] };
+        }
         if (sql.includes("FOR UPDATE")) {
-          return { rows: [{ visit_id: "VN-01", status: "WAITING", doctor_staff_id: null }] };
+          return { rows: [{ visit_id: "VN-01", status: visitStatus, doctor_staff_id: 7 }] };
         }
         if (sql.includes("INSERT INTO emr.clinical_notes")) {
           inserted = parameters;
@@ -77,6 +86,15 @@ test("Hospital controllers mount together and a doctor can save SOAP fields and 
     assert.equal((await save("PATIENT")).status, 403);
     assert.equal((await save("DOCTOR", { spo2: 101 })).status, 400);
     assert.equal(insertedVitals, undefined);
+    assert.equal((await save("DOCTOR")).status, 409);
+    const next = () => fetch(`${base}/api/hospital/opd/consultation/queue/next`, {
+      method: "POST",
+      headers: { "test-staff-type": "DOCTOR" },
+    });
+    const advanced = await next();
+    assert.equal(advanced.status, 201);
+    assert.deepEqual(await advanced.json(), { visitId: "VN-01" });
+    assert.equal((await next()).status, 409);
     const response = await save("DOCTOR");
     assert.equal(response.status, 201);
     assert.deepEqual(inserted, ["VN-01", 7, "OPD_NOTE", ...Object.values(note)]);

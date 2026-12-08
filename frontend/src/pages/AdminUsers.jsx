@@ -3,7 +3,7 @@ import keycloak from "../services/keycloak";
 import Pagination from "../components/Pagination";
 
 const portalRoles = ["patient", "doctor", "nurse", "admin"];
-const staffTypes = ["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "PT", "WARD_CLERK", "REGISTRAR", "HR"];
+const staffTypes = ["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "WARD_CLERK", "REGISTRAR", "HR"];
 
 function AdminUsers({ currentUserId }) {
   const [page, setPage] = useState({ users: [], pageSize: 20, total: 0 });

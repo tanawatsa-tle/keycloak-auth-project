@@ -1,5 +1,5 @@
 import { Fragment, useId, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { hospital } from "../../services/hospital";
 import useHospitalData from "../../hooks/useHospitalData";
 import { NoteFields, SavedNote } from "../../components/ConsultationNote";
@@ -128,7 +128,10 @@ function DataTable({ title, rows, columns = sectionColumns[title], empty = "No r
         <tbody>{page.map((row, index) => <Fragment key={index}>
           <tr>
             {columns.map((column) => <td key={column}><Cell column={column} value={row[column]} /></td>)}
-            {visitLink && <td><Link to={visitLink(row["Visit (VN)"])}>Open {row["Visit (VN)"]}</Link></td>}
+            {visitLink && <td>
+              <Link className="record-link-button" to={visitLink(row["Visit (VN)"])}
+                aria-label={`More details for visit ${row["Visit (VN)"]}`}>More details</Link>
+            </td>}
           </tr>
           {title === "Treatment notes" && <tr>
             <td colSpan={columns.length}>
@@ -176,10 +179,41 @@ function OpdQueue({ page }) {
       </form>
     </section>}
     <HospitalResult path={`opd/${page}`} body={JSON.stringify({ search })}>
-      {({ rows }) => <DataTable title="Department queue" rows={rows} columns={visitColumns} filterStatus visitLink={registration ? undefined : (id) => `/doctor-consultation/${encodeURIComponent(id)}`}
-        empty={search ? "No matching visits in this queue." : "No active OPD visits in your department."} />}
+      {({ rows, canAdvance }) => <>
+        {canAdvance && <NextQueue rows={rows} />}
+        <DataTable title="Department queue" rows={rows} columns={visitColumns} filterStatus visitLink={registration ? undefined : (id) => `/doctor-consultation/${encodeURIComponent(id)}`}
+          empty={search ? "No matching visits in this queue." : "No active OPD visits in your department."} />
+      </>}
     </HospitalResult>
   </>;
+}
+
+function NextQueue({ rows }) {
+  const navigate = useNavigate();
+  const [advancing, setAdvancing] = useState(false);
+  const [error, setError] = useState("");
+  const active = rows.some(({ Status }) => Status === "IN_CONSULTATION");
+  const waiting = rows.some(({ Status }) => Status === "WAITING");
+
+  async function advance() {
+    setAdvancing(true);
+    setError("");
+    try {
+      const { visitId } = await hospital.getHospitalData("opd/consultation/queue/next", undefined, "{}");
+      navigate(`/doctor-consultation/${encodeURIComponent(visitId)}`);
+    } catch (error) {
+      setError(error.message);
+      setAdvancing(false);
+    }
+  }
+
+  return <section className="dashboard-section section-heading">
+    {error ? <p className="dashboard-error" role="alert">{error}</p> :
+      active ? <p>A visit is already in consultation.</p> : !waiting && <p>No waiting visits.</p>}
+    <button type="button" className="primary-button next-queue-button" disabled={advancing || active || !waiting} onClick={advance}>
+      {advancing ? "Opening next visit…" : "Next queue"}
+    </button>
+  </section>;
 }
 
 export function ConsultationPage() {
@@ -188,7 +222,7 @@ export function ConsultationPage() {
   return <>
     <Heading title="Consult">{visitId ? `Outpatient visit ${visitId}` : "Open a visit from your department’s outpatient queue."}</Heading>
     {path ? <>
-      <Link className="clinical-back" to="/doctor-consultation">Back to consultation queue</Link>
+      <Link className="record-link-button" to="/doctor-consultation">Back to consultation queue</Link>
       <HospitalResult path={path}>{(data) => <ConsultationForm key={visitId} path={path} {...data} />}</HospitalResult>
     </> : <OpdQueue page="consultation" />}
   </>;
@@ -221,7 +255,7 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
   const [status, setStatus] = useState(patient.status);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
-  const editable = canRecord && status !== "COMPLETED" && status !== "PHARMACY";
+  const editable = canRecord && status === "IN_CONSULTATION";
 
   async function save(event) {
     event.preventDefault();
@@ -274,11 +308,9 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
     </section>
     {message && <p className={`dashboard-section ${message.error ? "dashboard-error" : ""}`}
       role={message.error ? "alert" : "status"}>{message.text}</p>}
-    {savedVitals && <SavedVitals vitals={savedVitals} />}
-    {savedNote && <SavedNote note={savedNote} />}
     {editable ? <form className="consultation-form" onSubmit={save}>
-      <VitalFields disabled={saving} />
       <NoteFields disabled={saving} />
+      {!canPrescribe && <VitalFields disabled={saving} />}
       {canPrescribe && <fieldset className="dashboard-section" disabled={saving}>
         <legend>Medication order</legend>
         {!medications.length && <p>No medications are configured in the catalog.</p>}
@@ -308,9 +340,12 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
         {canPrescribe && !orders.length && <button type="submit" value="finish" disabled={saving}>Complete visit</button>}
       </div>
     </form> : !message && <p className="dashboard-section">
-      {status === "PHARMACY" ? "This visit is in the pharmacy queue." :
+      {status === "WAITING" ? "This visit is waiting. Use Next queue from the consultation queue to start the next visit." :
+        status === "PHARMACY" ? "This visit is in the pharmacy queue." :
         status === "COMPLETED" ? "This consultation is complete." : "This visit is assigned to another doctor."}
     </p>}
+    {savedNote && <SavedNote note={savedNote} />}
+    {savedVitals && <SavedVitals vitals={savedVitals} />}
   </>;
 }
 
@@ -318,7 +353,7 @@ export function PatientHistoryPage() {
   const { patientId } = useParams();
   return <>
     <Heading title="Patient care history">{patientId ? "Review completed visits within your care scope." : "Select a patient to review their completed visits."}</Heading>
-    {patientId && <Link className="clinical-back" to="/patient-care-history">Back to patients</Link>}
+    {patientId && <Link className="record-link-button" to="/patient-care-history">Back to patients</Link>}
     <HospitalResult path={patientId ? `history/${encodeURIComponent(patientId)}` : "history"}>
       {({ patient, sections, patients }) => patient ? <>
         <section className="dashboard-section patient-card">
@@ -349,7 +384,8 @@ function HistoryPatients({ patients }) {
         <div><strong>{name}</strong><p>HN {hn}</p>
           {lastVisitAt && <p>Last visit <Cell column="Visit time" value={lastVisitAt} /></p>}
         </div>
-        <Link to={`/patient-care-history/${encodeURIComponent(hn)}`} aria-label={`View history for ${name}, HN ${hn}`}>View history</Link>
+        <Link className="record-link-button" to={`/patient-care-history/${encodeURIComponent(hn)}`}
+          aria-label={`View history for ${name}, HN ${hn}`}>View history</Link>
       </li>)}</ul>
     }</PagedList> : <p className="hospital-empty">{query ? "No matching patients." : "No patients with completed visits in your care history."}</p>}
   </section>;
@@ -372,7 +408,8 @@ export function WardPage({ page }) {
       {({ wards, rows }) => <>
         <nav className="dashboard-section ward-picker" aria-label="Select a ward">
           {wards.length ? <PagedList rows={wards} label="Ward selection pages">{(wardPage) => wardPage.map(({ id, name }) => <Link
-            to={`/wards/${id}/${page}`} aria-current={String(id) === wardId ? "page" : undefined} key={id}
+            className="record-link-button" to={`/wards/${id}/${page}`}
+            aria-current={String(id) === wardId ? "page" : undefined} key={id}
           >{name}</Link>)}</PagedList> : <p>No wards are available for your account.</p>}
         </nav>
         {!wardId && wards.length > 0 && <p>Select a ward to see its {dashboard ? "beds" : "medication records"}.</p>}
@@ -433,7 +470,7 @@ export function SettingsPage({ canManageAccounts }) {
   return <>
     <div className="page-heading section-heading">
       <div><h1>Hospital settings</h1><p>Staff, wards, rooms and service catalog.</p></div>
-      {canManageAccounts && <Link to="/admin/overview#users-heading">View users</Link>}
+      {canManageAccounts && <Link className="record-link-button" to="/admin/overview#users-heading">View users</Link>}
     </div>
     <HospitalResult path="settings">
       {({ sections }) => <RecordSections sections={sections} label="Hospital settings categories" />}
@@ -455,43 +492,59 @@ function VisitDetailList({ title, entries, empty }) {
   }</PagedList>;
 }
 
-function PatientVisitDetails({ visit, doctors, wards, diagnoses, medications }) {
+function PatientVisitDetails({ patient, visit, doctors, wards, diagnoses, medications, notes, vitals, labs }) {
   return <div className="patient-visit-details">
-    <dl className="info-list">
-      <div><dt>Visit number (VN)</dt><dd>{visit.id}</dd></div>
-      <div><dt>Visit date and time</dt><dd><Cell column="Visit time" value={visit.visitTime} /></dd></div>
-      <div><dt>Visit type</dt><dd>{visitTypes[visit.type] ?? visit.type}</dd></div>
-      <div><dt>Department</dt><dd>{visit.department || "Not recorded"}</dd></div>
-      <div><dt>Chief complaint</dt><dd>{visit.chiefComplaint || "Not recorded"}</dd></div>
-      <div><dt>Assigned doctors</dt><dd><VisitDetailList title="Assigned doctors" entries={doctors} empty="No doctor recorded" /></dd></div>
-      <div><dt>Treating wards</dt><dd><VisitDetailList title="Treating wards" entries={wards} empty="No ward recorded" /></dd></div>
-    </dl>
+    <section className="dashboard-section">
+      <div className="section-heading"><h2>Visit summary</h2><Status value={visit.status} /></div>
+      <dl className="info-list">
+        <div><dt>Patient (HN)</dt><dd>{patient.name} · {patient.hn}</dd></div>
+        <div><dt>Visit number (VN)</dt><dd>{visit.id}</dd></div>
+        <div><dt>Visit date and time</dt><dd><Cell column="Visit time" value={visit.visitTime} /></dd></div>
+        <div><dt>Visit type</dt><dd>{visitTypes[visit.type] ?? visit.type}</dd></div>
+        <div><dt>Department</dt><dd>{visit.department || "Not recorded"}</dd></div>
+        <div><dt>Chief complaint</dt><dd>{visit.chiefComplaint || "Not recorded"}</dd></div>
+        <div><dt>Treating doctors</dt><dd><VisitDetailList title="Treating doctors" entries={doctors} empty="No doctor recorded" /></dd></div>
+        <div><dt>Treating wards</dt><dd><VisitDetailList title="Treating wards" entries={wards} empty="No ward recorded" /></dd></div>
+      </dl>
+    </section>
     <DataTable title="Diagnoses" rows={diagnoses}
       columns={["Code", "Diagnosis", "Type", "Recorded"]} empty="No diagnoses recorded for this visit." />
-    <DataTable title="Medications" rows={medications}
-      columns={["Medication", "Quantity", "Instructions", "Frequency", "Dispensed"]} empty="No medications dispensed for this visit." />
+    <DataTable title="Dispensed medications" rows={medications}
+      columns={["Medication", "Quantity", "Instructions", "Frequency", "Prescribed by", "Dispensed by", "Dispensed"]}
+      empty="No medications dispensed for this visit." />
+    <DataTable title="Treatment notes" rows={notes} columns={sectionColumns["Treatment notes"].slice(1)}
+      empty="No treatment notes recorded for this visit." />
+    <DataTable title="Vital signs" rows={vitals} columns={sectionColumns["Vital signs"].slice(1)}
+      empty="No vital signs recorded for this visit." />
+    <DataTable title="Lab results" rows={labs} columns={sectionColumns["Lab results"].slice(1)}
+      empty="No lab results recorded for this visit." />
   </div>;
 }
 
+export function PatientVisitPage() {
+  const { visitId } = useParams();
+  return <>
+    <div><Link className="record-link-button" to="/my-health">Back to treatment history</Link></div>
+    <Heading title="Visit details">VN {visitId}</Heading>
+    <HospitalResult path={`my-health/${encodeURIComponent(visitId)}`}>
+      {(details) => <PatientVisitDetails {...details} />}
+    </HospitalResult>
+  </>;
+}
+
 function PatientVisitCard({ patient, visit }) {
-  const detailsId = useId();
-  const [expanded, setExpanded] = useState(false);
-  return <article className="dashboard-section patient-card" aria-labelledby={`${detailsId}-heading`}>
+  const headingId = useId();
+  return <article className="dashboard-section patient-card" aria-labelledby={headingId}>
     <div className="section-heading">
       <div>
-        <h2 id={`${detailsId}-heading`}>VN {visit.id}</h2>
+        <h2 id={headingId}>VN {visit.id}</h2>
         <p>{visitTypes[visit.type] ?? visit.type} · <Cell column="Visit time" value={visit.visitTime} /></p>
         <p>{patient.name} · HN {patient.hn}</p>
       </div>
       <Status value={visit.status} />
     </div>
-    <button className="visit-details-toggle" type="button" aria-expanded={expanded} aria-controls={detailsId}
-      onClick={() => setExpanded(!expanded)}>{expanded ? "Hide details" : "More details"}</button>
-    <div id={detailsId} hidden={!expanded}>
-      {expanded && <HospitalResult path={`my-health/${encodeURIComponent(visit.id)}`}>
-        {(details) => <PatientVisitDetails {...details} />}
-      </HospitalResult>}
-    </div>
+    <Link className="record-link-button" to={`/my-health/visits/${encodeURIComponent(visit.id)}`}
+      aria-label={`More details for visit ${visit.id}`}>More details</Link>
   </article>;
 }
 

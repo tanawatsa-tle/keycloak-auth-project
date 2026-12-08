@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import keycloak from "../services/keycloak";
 import { hospital } from "../services/hospital";
 import { Dashboard, PersonalInformation, PatientPage, AdminPage, AuditPage } from "../pages/Dashboards";
-import { PharmacyPage, RegistrationPage, SettingsPage, WardPage, ConsultationPage, PatientHistoryPage } from "../pages/hospital/HospitalPages";
+import { PharmacyPage, RegistrationPage, SettingsPage, WardPage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
 
 function AppRoutes() {
   const [user, setUser] = useState(null);
@@ -32,15 +32,6 @@ function AppRoutes() {
   if (!user) return <p className="session-message" role="status">Loading your account…</p>;
 
   const role = user.dashboardRole ?? (access?.staffType ? "staff" : null);
-  if (!role) {
-    return (
-      <main className="session-message">
-        <h1>No portal role assigned</h1>
-        <p>{access ? "Ask your administrator for access to the hospital portal." : "Hospital access could not be checked. Try loading the portal again."}</p>
-        <button onClick={keycloak.logout}>Sign out</button>
-      </main>
-    );
-  }
 
   const pages = access?.pages ?? [];
   const links = [
@@ -54,17 +45,16 @@ function AppRoutes() {
   ].filter(([allowed]) => allowed).map(([, path, label]) => [path, label]);
   const clinicalHome = pages.includes("consultation") ? "/doctor-consultation" : links[0]?.[0];
   const destination = { patient: "/my-health", admin: "/admin/overview" }[role] ?? clinicalHome;
-  if (!destination) {
-    return <main className="session-message"><h1>No workspace assigned</h1><button onClick={keycloak.logout}>Sign out</button></main>;
-  }
   return (
     <BrowserRouter>
       <Routes>
         <Route element={<Dashboard role={role} staffType={access?.staffType} user={user} links={links} />}>
+          <Route path="/profile" element={<PersonalInformation user={user} onProfileSaved={setUser} />} />
+          <Route path="/my-health/profile" element={<Navigate to="/profile" replace />} />
+          <Route path="/patient/profile" element={<Navigate to="/profile" replace />} />
           {role === "patient" && <>
             <Route path="/my-health" element={<PatientPage />} />
-            <Route path="/my-health/profile" element={<PersonalInformation user={user} onProfileSaved={setUser} />} />
-            <Route path="/patient/profile" element={<Navigate to="/my-health/profile" replace />} />
+            <Route path="/my-health/visits/:visitId" element={<PatientVisitPage />} />
             <Route path="/patient/care" element={<Navigate to="/my-health" replace />} />
           </>}
           {pages.includes("consultation") && <>
@@ -91,8 +81,8 @@ function AppRoutes() {
             <Route path="/admin/users" element={<Navigate to="/admin/overview#users-heading" replace />} />
             <Route path="/admin/audit" element={<AuditPage />} />
           </>}
+          <Route path="*" element={<Navigate to={destination ?? "/profile"} replace />} />
         </Route>
-        <Route path="*" element={<Navigate to={destination} replace />} />
       </Routes>
     </BrowserRouter>
   );

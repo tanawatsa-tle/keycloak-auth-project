@@ -23,7 +23,9 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
     `, [req.params.visitId, staff.dept_id, staff.staff_id]);
     if (!patient) return res.status(404).json({ message: "This visit is outside your active department queue." });
     recordPatientView(req.session.user, { id: patient.hn, accountId: patient.hn });
-    const medications = staff.staff_type === "DOCTOR" && patient.ownVisit && patient.status !== "PHARMACY"
+    const canRecord = patient.status === "IN_CONSULTATION" && (staff.staff_type === "NURSE" || patient.ownVisit);
+    const canPrescribe = canRecord && staff.staff_type === "DOCTOR";
+    const medications = canPrescribe
       ? await query("SELECT item_id AS id, item_name AS name FROM master.catalog WHERE item_type = 'MEDICATION' ORDER BY item_name, item_id")
       : [];
     const [latestNote] = await query(`
@@ -38,8 +40,8 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
       latestNote: latestNote ?? null,
       latestVitals: await latestVisitVitals(query, req.params.visitId),
       medications,
-      canRecord: patient.status !== "PHARMACY" && (staff.staff_type === "NURSE" || patient.ownVisit),
-      canPrescribe: staff.staff_type === "DOCTOR" && patient.ownVisit && patient.status !== "PHARMACY",
+      canRecord,
+      canPrescribe,
     });
   });
 
@@ -83,7 +85,7 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
         WHERE visit_id = $1 AND dept_id = $2 AND visit_type = 'OPD' FOR UPDATE
       `, [req.params.visitId, staff.dept_id])).rows;
       if (!visit) return { code: 404, message: "Visit not found in your department." };
-      if (!["WAITING", "IN_CONSULTATION"].includes(visit.status) ||
+      if (visit.status !== "IN_CONSULTATION" ||
           (isDoctor && visit.doctor_staff_id !== null && visit.doctor_staff_id !== staff.staff_id)) {
         return { code: 409, message: "This visit is no longer available for editing." };
       }

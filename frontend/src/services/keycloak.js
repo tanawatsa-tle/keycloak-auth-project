@@ -11,6 +11,10 @@ const keycloak = {
     window.location.href = `${BACKEND_URL}/auth/logout`;
   },
 
+  changePassword() {
+    window.location.href = `${BACKEND_URL}/auth/change-password`;
+  },
+
   refreshSession() {
     return request("/auth/refresh", {
       method: "POST",

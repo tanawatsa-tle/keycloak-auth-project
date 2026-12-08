@@ -8,7 +8,7 @@ import "../styles/App.css";
 
 const titles = { patient: "Patient portal", doctor: "Clinical workspace", nurse: "Clinical workspace", staff: "Staff workspace", admin: "Administration" };
 const sections = {
-  patient: [["/my-health", "Treatment history"], ["/my-health/profile", "Personal information"]],
+  patient: [["/my-health", "Treatment history"]],
   admin: [["/admin/overview", "Overview"], ["/admin/audit", "Audit log"]],
 };
 
@@ -43,6 +43,7 @@ function Details({ rows }) {
 export function Dashboard({ role, staffType, user, links }) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState("");
+  const title = titles[role] ?? "Account";
 
   async function refresh() {
     setRefreshing(true);
@@ -60,16 +61,17 @@ export function Dashboard({ role, staffType, user, links }) {
     <div className="dashboard">
       <aside className="sidebar">
         <div className="brand"><span aria-hidden="true">+</span> Everwell</div>
-        <nav aria-label={titles[role]}>
+        <nav aria-label={title}>
           {[...(sections[role] ?? []), ...links].map(([path, label]) => <NavLink end to={path} key={path}>{label}</NavLink>)}
+          <NavLink end to="/profile">Profile</NavLink>
         </nav>
       </aside>
       <div className="dashboard-body">
         <header className="topbar">
-          <span>{titles[role]}</span>
+          <span>{title}</span>
           <div className="account">
             <strong>{user.name || user.username}</strong>
-            <span className="account-role">{role === "staff" ? staffType?.toLowerCase().replaceAll("_", " ") : role}</span>
+            {role && <span className="account-role">{role === "staff" ? staffType?.toLowerCase().replaceAll("_", " ") : role}</span>}
             <button disabled={refreshing} onClick={refresh}>{refreshing ? "Refreshing…" : "Refresh session"}</button>
             <button onClick={keycloak.logout}>Sign out</button>
           </div>
@@ -87,6 +89,7 @@ export function PersonalInformation({ user, onProfileSaved }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
 
   async function save(event) {
     event.preventDefault();
@@ -96,6 +99,7 @@ export function PersonalInformation({ user, onProfileSaved }) {
     try {
       onProfileSaved(await keycloak.saveProfile(fields));
       setEditing(false);
+      setSaved(true);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -106,17 +110,18 @@ export function PersonalInformation({ user, onProfileSaved }) {
   return (
     <section className="dashboard-section" id="profile">
       <div className="section-heading">
-        <h1>Personal information</h1>
-        {!editing && <button onClick={() => setEditing(true)}>Edit profile</button>}
+        <h1>Profile</h1>
+        {!editing && <button onClick={() => { setSaved(false); setEditing(true); }}>Edit profile</button>}
       </div>
+      {saved && <p role="status">Profile saved.</p>}
       {editing ? (
         <form className="profile-form" onSubmit={save}>
           {error && <p className="dashboard-error" role="alert">{error}</p>}
-          <label>Username<input name="username" defaultValue={user.username} maxLength={255} required /></label>
-          <label>First name<input name="firstName" defaultValue={user.firstName} maxLength={100} /></label>
-          <label>Last name<input name="lastName" defaultValue={user.lastName} maxLength={100} /></label>
+          <label>Username<input name="username" autoComplete="username" defaultValue={user.username} maxLength={255} required /></label>
+          <label>First name<input name="firstName" autoComplete="given-name" defaultValue={user.firstName} maxLength={100} /></label>
+          <label>Last name<input name="lastName" autoComplete="family-name" defaultValue={user.lastName} maxLength={100} /></label>
           <div className="profile-actions">
-            <button className="primary-button" disabled={saving}>Save profile</button>
+            <button className="primary-button" disabled={saving}>{saving ? "Saving…" : "Save profile"}</button>
             <button type="button" disabled={saving} onClick={() => { setError(""); setEditing(false); }}>Cancel</button>
           </div>
         </form>
@@ -124,6 +129,9 @@ export function PersonalInformation({ user, onProfileSaved }) {
         ["First name", user.firstName], ["Last name", user.lastName], ["Username", user.username],
         ["Email", user.email], ["Department", user.department],
       ]} />}
+      {!editing && <div className="profile-actions">
+        <button type="button" onClick={keycloak.changePassword}>Change password</button>
+      </div>}
     </section>
   );
 }
@@ -132,7 +140,7 @@ export function PatientPage() {
   return <HealthRecords />;
 }
 
-const hospitalStaffTypes = ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST", "PN", "NA", "PT", "WARD_CLERK", "REGISTRAR", "HR"];
+const hospitalStaffTypes = ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST", "PN", "NA", "WARD_CLERK", "REGISTRAR", "HR"];
 
 export function AdminPage({ currentUserId }) {
   const summary = useRequest(keycloak.getSummary);

@@ -1,7 +1,7 @@
 export const staffPages = {
   registration: ["WARD_CLERK", "REGISTRAR", "NURSE"],
   consultation: ["DOCTOR", "NURSE"],
-  dashboard: ["NURSE", "PN", "NA", "WARD_CLERK", "DOCTOR", "PT"],
+  dashboard: ["NURSE", "PN", "NA", "WARD_CLERK", "DOCTOR"],
   mar: ["NURSE", "DOCTOR", "PHARMACIST"],
   pharmacy: ["PHARMACIST"],
   settings: ["HR"],

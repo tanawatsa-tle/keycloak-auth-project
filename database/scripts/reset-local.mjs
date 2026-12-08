@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { mockDepartments, mockDoctorDepartments } from "../seeds/mock-departments.mjs";
 
 const realm = "my-hospital";
 const base = "http://localhost:8080";
@@ -12,7 +13,7 @@ const apply = process.argv.includes("--apply");
 const types = [
   ["ADMIN","ROLE_ADMIN",2], ["DOCTOR","ROLE_DOCTOR",8], ["NURSE","ROLE_NURSE",12],
   ["PHARMACIST","ROLE_PHARMACIST",4], ["PN","ROLE_PN",5], ["NA","ROLE_NA",4],
-  ["PT","ROLE_PT",2], ["WARD_CLERK","ROLE_WARD_CLERK",3], [null,"ROLE_PATIENT",60],
+  ["DOCTOR","ROLE_DOCTOR",2], ["WARD_CLERK","ROLE_WARD_CLERK",3], [null,"ROLE_PATIENT",60],
 ];
 const claimTypes = { staff_id: "int", dept_id: "int", patient_id: "String" };
 
@@ -148,13 +149,13 @@ try {
   for (const [staffType, role, count] of types) {
     for (let index = 1; index <= count; index++) {
       const ordinal = accounts.length + 1;
-      const username = "mock." + role.slice(5).toLowerCase() + "." + String(index).padStart(2,"0") + "." + batch;
+      const username = "mock." + role.slice(5).toLowerCase() + "." + String(ordinal).padStart(2,"0") + "." + batch;
       const password = randomBytes(18).toString("base64url") + "!Aa7";
       const isStaff = staffType !== null && staffType !== "ADMIN";
       const staffId = isStaff ? ordinal : null;
-      const deptId = staffType === "PHARMACIST" ? 3 : 1 + ordinal % 2;
+      const deptId = mockDoctorDepartments.get(ordinal) ?? (staffType === "PHARMACIST" ? 3 : 1 + ordinal % 2);
       const patientId = staffType ? null : "HN-MOCK-" + ordinal;
-      const license = ["DOCTOR","NURSE","PHARMACIST","PT"].includes(staffType) ? "MOCK-" + ordinal : null;
+      const license = ["DOCTOR","NURSE","PHARMACIST"].includes(staffType) ? "MOCK-" + ordinal : null;
       const attributes = isStaff ? { staff_id: [String(staffId)], dept_id: [String(deptId)] } : {};
       if (patientId) attributes.patient_id = [patientId];
       if (license) attributes.license_no = [license];
@@ -177,12 +178,15 @@ try {
   const sqlValue = (value) => value == null ? "NULL" : "'" + String(value).replaceAll("'", "''") + "'";
   const values = accounts.map((a) => [a.ordinal,a.id,a.username,a.firstName,a.lastName,a.staffId,a.deptId,a.staffType,a.license,a.patientId]
     .map(sqlValue).join(",")).map((row) => "(" + row + ")").join(",\n");
+  const departments = mockDepartments.map(([id, name]) => `(${id}, ${sqlValue(name)})`).join(", ");
   const ddl = readFileSync(new URL("../hospital.sql", import.meta.url), "utf8");
   const mock = readFileSync(new URL("../seeds/mock.sql", import.meta.url), "utf8");
   const patient043 = readFileSync(new URL("../seeds/mock-patient-043.sql", import.meta.url), "utf8");
   console.log(psql(`BEGIN;
 DROP SCHEMA IF EXISTS orders,emr,facility,hr,master,mcp_workspace CASCADE;
 ${ddl}
+INSERT INTO hr.departments (dept_id, dept_name) VALUES ${departments};
+SELECT setval('hr.departments_dept_id_seq', (SELECT max(dept_id) FROM hr.departments));
 CREATE TEMP TABLE mock_accounts (
  ordinal int, user_id uuid UNIQUE, username text, first_name text, last_name text,
  staff_id int, dept_id int, staff_type text, license_no text, patient_id text

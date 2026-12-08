@@ -4,13 +4,7 @@ import * as oidc from "openid-client";
 export function authController({ requireAuth, saveSession, applyTokens, userForResponse, keycloakLogoutUrl, oidcConfig, BACKEND_URL, FRONTEND_URL }) {
   const auth = defineController("Auth");
 
-  auth.get([
-    "/auth/login",
-    "/auth/login/microsoft",
-    "/auth/register",
-    "/auth/register/google",
-    "/auth/register/microsoft",
-  ], async (req, res) => {
+  async function startAuthorization(req, res, passwordUserId = null) {
     const microsoftSignup = req.path === "/auth/register/microsoft";
     const microsoftAuth = req.path === "/auth/login/microsoft" || microsoftSignup;
     const googleSignup = req.path === "/auth/register/google";
@@ -28,6 +22,7 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
     req.session.state = state;
     req.session.nonce = nonce;
     req.session.registering = registering;
+    req.session.passwordUserId = passwordUserId;
 
     await saveSession(req);
 
@@ -44,6 +39,10 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
       state,
       nonce,
       ...signupParams,
+      ...(passwordUserId && {
+        kc_action: "UPDATE_PASSWORD",
+        login_hint: req.session.user.username,
+      }),
       ...(microsoftAuth && {
         kc_idp_hint: "microsoft",
         prompt: "select_account",
@@ -53,10 +52,23 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
 
     // Redirect browser to Keycloak
     res.redirect(loginUrl.href);
+  }
+
+  auth.get([
+    "/auth/login",
+    "/auth/login/microsoft",
+    "/auth/register",
+    "/auth/register/google",
+    "/auth/register/microsoft",
+  ], (req, res) => startAuthorization(req, res));
+
+  auth.get("/auth/change-password", requireAuth, (req, res) => {
+    res.set("Cache-Control", "no-store");
+    return startAuthorization(req, res, req.session.user.id);
   });
 
   auth.get("/auth/callback", async (req, res) => {
-    const { codeVerifier, state, nonce, registering } = req.session;
+    const { codeVerifier, state, nonce, registering, passwordUserId } = req.session;
 
     if (!codeVerifier || !state || !nonce) {
       return res.redirect(FRONTEND_URL);
@@ -83,6 +95,15 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
     if (!claims) {
       throw new Error("ID token claims not found");
     }
+    const profileUrl = new URL("/profile", FRONTEND_URL).href;
+    if (passwordUserId && claims.sub !== passwordUserId) {
+      delete req.session.codeVerifier;
+      delete req.session.state;
+      delete req.session.nonce;
+      delete req.session.passwordUserId;
+      await saveSession(req);
+      return res.redirect(profileUrl);
+    }
 
     // Regenerate session to prevent session fixation
     await new Promise((resolve, reject) => {
@@ -103,7 +124,7 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
     console.log("User logged in:", req.session.user.username);
 
     // Let React open the dashboard for the signed-in role.
-    res.redirect(FRONTEND_URL);
+    res.redirect(passwordUserId ? profileUrl : FRONTEND_URL);
   });
 
   auth.post("/auth/refresh", requireAuth, async (req, res) => {

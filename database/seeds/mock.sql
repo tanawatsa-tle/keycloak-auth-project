@@ -1,4 +1,3 @@
-INSERT INTO hr.departments (dept_name) VALUES ('อายุรกรรม'), ('ศัลยกรรม'), ('เภสัชกรรม');
 INSERT INTO facility.wards (dept_id, ward_name, ward_type) VALUES
   (1,'อายุรกรรม A','GENERAL'), (2,'ศัลยกรรม A','SEMI_ICU'), (NULL,'หอผู้ป่วยวิกฤต','ICU');
 INSERT INTO facility.rooms (ward_id, room_number, room_type, daily_rate)

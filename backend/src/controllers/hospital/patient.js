@@ -4,6 +4,7 @@ export function patientController({ query, patientFor }, requireAuth) {
   const routes = hospitalController("Patient", requireAuth);
 
   routes.get(["/my-health", "/my-health/:visitId"], async (req, res) => {
+    res.set("Cache-Control", "no-store");
     const user = req.session.user;
     if (!user.realmRoles?.includes("patient")) {
       return res.status(403).json({ message: "Patient access is required." });
@@ -36,11 +37,11 @@ export function patientController({ query, patientFor }, requireAuth) {
       )
       ${sql}
     `, parameters);
-    const [doctors, wards, diagnoses, medications] = await Promise.all([
+    const [doctors, wards, diagnoses, medications, notes, vitals, labs] = await Promise.all([
       scoped(`
         SELECT s.staff_id AS id,
-               coalesce(nullif(concat_ws(' ', s.first_name_en, s.last_name_en), ''),
-                        concat_ws(' ', s.first_name_th, s.last_name_th)) AS name
+               coalesce(nullif(concat_ws(' ', s.first_name_th, s.last_name_th), ''),
+                        concat_ws(' ', s.first_name_en, s.last_name_en)) AS name
         FROM hr.staff s JOIN (
           SELECT doctor_staff_id AS staff_id FROM patient_visit
           UNION
@@ -65,15 +66,43 @@ export function patientController({ query, patientFor }, requireAuth) {
       scoped(`
         SELECT c.item_name AS "Medication", i.quantity AS "Quantity",
                i.dosage_instruction AS "Instructions", i.frequency AS "Frequency",
-               max(p.dispense_datetime) AS "Dispensed"
+               concat_ws(' ', prescriber.first_name_th, prescriber.last_name_th) AS "Prescribed by",
+               concat_ws(' ', dispenser.first_name_th, dispenser.last_name_th) AS "Dispensed by",
+               p.dispense_datetime AS "Dispensed"
         FROM patient_visit v JOIN orders.clinical_orders o USING (visit_id)
         JOIN orders.pharmacy_dispenses p USING (order_id)
         JOIN orders.order_items i USING (order_id) JOIN master.catalog c ON c.item_id = i.service_item_id
+        LEFT JOIN hr.staff prescriber ON prescriber.staff_id = o.ordered_by_staff_id
+        LEFT JOIN hr.staff dispenser ON dispenser.staff_id = p.dispensed_by_staff_id
         WHERE c.item_type = 'MEDICATION'
-        GROUP BY i.item_id, c.item_name ORDER BY "Dispensed" DESC NULLS LAST, i.item_id
+        ORDER BY p.dispense_datetime DESC NULLS LAST, p.dispense_id DESC, i.item_id
+      `),
+      scoped(`
+        SELECT n.recorded_datetime AS "Recorded", n.note_type AS "Type",
+               concat_ws(' ', s.first_name_th, s.last_name_th) AS "Recorded by",
+               n.subjective AS "Subjective", n.objective AS "Objective",
+               n.assessment AS "Assessment", n.plan AS "Plan"
+        FROM patient_visit v JOIN emr.clinical_notes n USING (visit_id)
+        JOIN hr.staff s ON s.staff_id = n.recorded_by_staff_id
+        ORDER BY n.recorded_datetime DESC NULLS LAST, n.note_id DESC
+      `),
+      scoped(`
+        SELECT s.recorded_datetime AS "Recorded", s.temperature AS "Temperature (°C)",
+               s.blood_pressure_sys AS "Systolic (mmHg)", s.blood_pressure_dia AS "Diastolic (mmHg)",
+               s.pulse_rate AS "Pulse (bpm)", s.respiratory_rate AS "Respiratory rate (/min)",
+               s.spo2 AS "SpO₂ (%)", s.weight AS "Weight (kg)", s.height AS "Height (cm)", s.pain_score AS "Pain score"
+        FROM patient_visit v JOIN emr.vital_signs s USING (visit_id)
+        ORDER BY s.recorded_datetime DESC NULLS LAST, s.vital_id DESC
+      `),
+      scoped(`
+        SELECT c.item_name AS "Test", i.result_summary AS "Result", o.order_datetime AS "Ordered"
+        FROM patient_visit v JOIN orders.clinical_orders o USING (visit_id)
+        JOIN orders.order_items i USING (order_id) JOIN master.catalog c ON c.item_id = i.service_item_id
+        WHERE c.item_type = 'LAB' AND nullif(trim(i.result_summary), '') IS NOT NULL
+        ORDER BY o.order_datetime DESC NULLS LAST, i.item_id
       `),
     ]);
-    res.json({ visit, doctors, wards, diagnoses, medications });
+    res.json({ patient, visit, doctors, wards, diagnoses, medications, notes, vitals, labs });
   });
 
   return routes;
