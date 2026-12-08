@@ -162,8 +162,20 @@ th { color: var(--muted); white-space: nowrap; }
   .care-filters { grid-template-columns: minmax(0, 1fr); }
 }
 .log-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
-.user-actions, .user-role-actions { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
-.log-filter select, .user-role-actions select {
+.user-actions { display: flex; align-items: center; gap: 0.5rem; white-space: nowrap; }
+.admin-user-editor {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  color: inherit;
+  background: #fff;
+}
+.admin-user-editor::backdrop { background: rgb(16 40 36 / 45%); }
+.admin-user-editor fieldset { display: grid; gap: 0.65rem; min-width: 0; }
+.admin-user-editor fieldset button { justify-self: start; }
+.log-filter select {
   border: 1px solid var(--border);
   border-radius: 0.45rem;
   color: inherit;

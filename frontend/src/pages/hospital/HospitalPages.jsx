@@ -4,7 +4,7 @@ import { hospital } from "../../services/hospital";
 import useHospitalData from "../../hooks/useHospitalData";
 import { NoteFields, SavedNote } from "../../components/ConsultationNote";
 import { SavedVitals, VitalFields } from "../../components/ConsultationVitals";
-import { vitalFields } from "../../components/vital-fields";
+import { readVitalFields } from "../../components/vital-fields";
 import { noteFields } from "../../components/consultation-note-fields";
 import Pagination, { PagedList } from "../../components/Pagination";
 
@@ -16,6 +16,8 @@ function HospitalResult({ path, body, children }) {
 }
 
 const statusLabels = {
+  TRIAGE_WAITING: "Waiting for nurse",
+  IN_TRIAGE: "With nurse",
   WAITING: "Waiting",
   IN_CONSULTATION: "In consultation",
   PHARMACY: "At pharmacy",
@@ -233,6 +235,7 @@ const draftPageSize = 4;
 function ConsultationForm({ path, patient, medications, canRecord, canPrescribe, latestNote, latestVitals }) {
   const [savedNote, setSavedNote] = useState(latestNote);
   const [savedVitals, setSavedVitals] = useState(latestVitals);
+  const [editingVitals, setEditingVitals] = useState(false);
   const [orders, setOrders] = useState([]);
   const [draftPage, setDraftPage] = useState(1);
   const draftPageCount = Math.ceil(orders.length / draftPageSize);
@@ -262,10 +265,11 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
     const form = event.currentTarget;
     const input = new FormData(form);
     const note = Object.fromEntries(noteFields.map(([name]) => [name, input.get(name)]));
-    const vitals = Object.fromEntries(vitalFields.flatMap(({ name }) => {
-      const value = input.get(name);
-      return value ? [[name, Number(value)]] : [];
-    }));
+    const vitals = readVitalFields(input);
+    if (editingVitals && !Object.keys(vitals).length) {
+      setMessage({ error: true, text: "Enter at least one vital sign or cancel the edit." });
+      return;
+    }
     const invalidIndex = orders.findIndex(({ id, quantity, instructions }) =>
       !id || !/^[0-9]{1,8}(\.[0-9]{1,2})?$/.test(quantity) || Number(quantity) <= 0 || !instructions.trim());
     if (invalidIndex !== -1) {
@@ -283,6 +287,7 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
       setStatus(result.status);
       if (result.savedNote) setSavedNote(result.savedNote);
       if (result.savedVitals) setSavedVitals(result.savedVitals);
+      setEditingVitals(false);
       setMessage({ text: {
         PHARMACY: "Medication order sent to the pharmacy queue.",
         COMPLETED: "Consultation completed.",
@@ -311,6 +316,9 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
     {editable ? <form className="consultation-form" onSubmit={save}>
       <NoteFields disabled={saving} />
       {!canPrescribe && <VitalFields disabled={saving} />}
+      {savedVitals && <SavedVitals vitals={savedVitals} editing={editingVitals} disabled={saving}
+        onEdit={canPrescribe ? () => setEditingVitals(!editingVitals) : undefined} />}
+      {editingVitals && <VitalFields disabled={saving} initialValues={savedVitals} />}
       {canPrescribe && <fieldset className="dashboard-section" disabled={saving}>
         <legend>Medication order</legend>
         {!medications.length && <p>No medications are configured in the catalog.</p>}
@@ -345,7 +353,7 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
         status === "COMPLETED" ? "This consultation is complete." : "This visit is assigned to another doctor."}
     </p>}
     {savedNote && <SavedNote note={savedNote} />}
-    {savedVitals && <SavedVitals vitals={savedVitals} />}
+    {!editable && savedVitals && <SavedVitals vitals={savedVitals} />}
   </>;
 }
 

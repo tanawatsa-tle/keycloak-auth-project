@@ -9,3 +9,10 @@ export const vitalFields = [
   { name: "height", label: "Height (cm)", step: 0.01, max: 999.99 },
   { name: "painScore", label: "Pain score (0–10)", max: 10 },
 ];
+
+export function readVitalFields(formData) {
+  return Object.fromEntries(vitalFields.flatMap(({ name }) => {
+    const value = formData.get(name);
+    return value ? [[name, Number(value)]] : [];
+  }));
+}

@@ -83,12 +83,17 @@ Catch()(HttpErrorFilter);
 const string = { type: "string" };
 const offset = { type: "integer", minimum: 0, default: 0 };
 const nameFields = { username: string, firstName: string, lastName: string };
+const vitals = { type: "object", properties: Object.fromEntries(
+    ["temperature", "systolic", "diastolic", "pulse", "respiratoryRate", "spo2", "weight", "height", "painScore"]
+      .map((field) => [field, { type: "number" }]),
+  ) };
+
 const documentation = {
   "GET /api/admin/audit": { query: {
     first: offset, search: { ...string, maxLength: 200 },
     filter: { ...string, enum: ["all", "user", "login", "view", "admin"] },
   } },
-  "GET /api/admin/users": { query: { first: offset } },
+  "GET /api/admin/users": { query: { first: offset, search: { ...string, maxLength: 200 } } },
   "POST /api/admin/users": {
     status: 201,
     body: { ...nameFields, email: { ...string, format: "email" }, password: { ...string, format: "password" },
@@ -97,14 +102,16 @@ const documentation = {
   },
   "PUT /api/me/profile": { body: nameFields, required: Object.keys(nameFields) },
   "PUT /api/admin/users/:id/status": { body: { enabled: { type: "boolean" } }, required: ["enabled"] },
+  "PUT /api/admin/users/:id/profile": { body: { ...nameFields, email: { ...string, format: "email" } },
+    required: [...Object.keys(nameFields), "email"] },
+  "PUT /api/admin/users/:id/department": { body: { departmentId: { type: "integer", minimum: 1 } },
+    required: ["departmentId"] },
   "PUT /api/admin/users/:id/password": { body: { password: { ...string, format: "password" } }, required: ["password"] },
   "POST /api/admin/users/:id/roles": { body: { role: string }, required: ["role"] },
   "POST /api/care/patients/:id/view": { body: {} },
+  "POST /api/hospital/triage/:visitId/send": { body: { departmentId: { type: "integer", minimum: 1 }, vitals }, required: ["departmentId"] },
   "POST /api/hospital/opd/:page": { body: { search: { ...string, maxLength: 20 } } },
   "POST /api/hospital/opd/consultation/:visitId": { body: {
-    note: { type: "object" }, vitals: { type: "object", properties: Object.fromEntries(
-      ["temperature", "systolic", "diastolic", "pulse", "respiratoryRate", "spo2", "weight", "height", "painScore"]
-        .map((field) => [field, { type: "number" }]),
-    ) }, medications: { type: "array", items: { type: "object" } }, finish: { type: "boolean" },
+    note: { type: "object" }, vitals, medications: { type: "array", items: { type: "object" } }, finish: { type: "boolean" },
   } },
 };

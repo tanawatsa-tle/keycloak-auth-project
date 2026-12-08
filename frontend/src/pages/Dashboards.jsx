@@ -85,7 +85,7 @@ export function Dashboard({ role, staffType, user, links }) {
   );
 }
 
-export function PersonalInformation({ user, onProfileSaved }) {
+export function PersonalInformation({ user, department, onProfileSaved }) {
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -127,7 +127,7 @@ export function PersonalInformation({ user, onProfileSaved }) {
         </form>
       ) : <Details rows={[
         ["First name", user.firstName], ["Last name", user.lastName], ["Username", user.username],
-        ["Email", user.email], ["Department", user.department],
+        ["Email", user.email], ["Department", department],
       ]} />}
       {!editing && <div className="profile-actions">
         <button type="button" onClick={keycloak.changePassword}>Change password</button>

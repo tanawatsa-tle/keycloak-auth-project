@@ -1,25 +1,28 @@
 import { useEffect, useState } from "react";
 import keycloak from "../services/keycloak";
 import Pagination from "../components/Pagination";
+import AdminUserEditor from "./AdminUserEditor";
 
-const portalRoles = ["patient", "doctor", "nurse", "admin"];
 const staffTypes = ["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "WARD_CLERK", "REGISTRAR", "HR"];
 
 function AdminUsers({ currentUserId }) {
-  const [page, setPage] = useState({ users: [], pageSize: 20, total: 0 });
+  const [page, setPage] = useState({ users: [], departments: [], pageSize: 20, total: 0 });
   const [first, setFirst] = useState(0);
+  const [search, setSearch] = useState("");
+  const [searchInput, setSearchInput] = useState("");
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [adding, setAdding] = useState(false);
   const [staffType, setStaffType] = useState("");
-  const [resetting, setResetting] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const editingUser = page.users.find(({ id }) => id === editingId);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     let active = true;
-    keycloak.listUsers(first).then((result) => {
+    keycloak.listUsers(first, search).then((result) => {
       if (active) setPage(result);
     }).catch((err) => {
       if (active) setError(err.message);
@@ -27,7 +30,7 @@ function AdminUsers({ currentUserId }) {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [first, revision]);
+  }, [first, revision, search]);
 
   function loadPage(offset) {
     setNotice("");
@@ -45,7 +48,6 @@ function AdminUsers({ currentUserId }) {
       const result = await action();
       setAdding(false);
       setStaffType("");
-      setResetting(null);
       loadPage(offset);
       setNotice(result?.activationPending
         ? "Staff account created. Use Activate to finish syncing account status."
@@ -63,15 +65,10 @@ function AdminUsers({ currentUserId }) {
     changeUsers(() => keycloak.createUser(fields), 0);
   }
 
-  function assignRole(event, user) {
+  function searchUsers(event) {
     event.preventDefault();
-    const role = new FormData(event.currentTarget).get("role");
-    if (role === "admin" && !window.confirm(`Grant admin access to ${user.username}?`)) return;
-    changeUsers(
-      () => keycloak.assignRole(user.id, role),
-      first,
-      `${role} assigned to ${user.username}.`,
-    );
+    setSearch(searchInput.trim());
+    loadPage(0);
   }
 
   function deleteUser(user) {
@@ -87,29 +84,31 @@ function AdminUsers({ currentUserId }) {
       `${user.username} ${enabled ? "activated" : "suspended"}.`);
   }
 
-  function resetPassword(event) {
-    event.preventDefault();
-    const password = new FormData(event.currentTarget).get("password");
-    changeUsers(() => keycloak.resetPassword(resetting.id, password), first, "Temporary password updated.");
-  }
-
   return (
     <section className="dashboard-section" aria-labelledby="users-heading">
       <div className="section-heading">
         <h2 id="users-heading">Users</h2>
         {!adding && <button className="primary-button" onClick={() => setAdding(true)}>Add user</button>}
       </div>
+      <form className="care-filters" onSubmit={searchUsers}>
+        <label>Search users
+          <input name="search" type="search" value={searchInput} maxLength={200}
+            placeholder="Username, name, or email" onChange={(event) => setSearchInput(event.target.value)} />
+        </label>
+        <button type="submit">Search</button>
+        {search && <button type="button" onClick={() => {
+          setSearchInput("");
+          setSearch("");
+          loadPage(0);
+        }}>Clear</button>}
+      </form>
       {notice && <p role="status">{notice}</p>}
       {error && <p className="dashboard-error" role="alert">{error}</p>}
-      {resetting && <form className="profile-form" onSubmit={resetPassword}>
-        <label>Temporary password for {resetting.username}
-          <input name="password" type="password" autoComplete="new-password" maxLength={256} required />
-        </label>
-        <div className="profile-actions">
-          <button className="primary-button" disabled={saving}>Reset password</button>
-          <button type="button" disabled={saving} onClick={() => setResetting(null)}>Cancel</button>
-        </div>
-      </form>}
+      {editingUser && <AdminUserEditor user={editingUser} departments={page.departments}
+        onClose={() => setEditingId(null)}
+        onUpdated={(changes) => setPage((current) => ({
+          ...current, users: current.users.map((user) => user.id === editingId ? { ...user, ...changes } : user),
+        }))} />}
       {adding && (
         <form className="profile-form" onSubmit={addUser}>
           <label>Username<input name="username" maxLength={255} required /></label>
@@ -130,7 +129,7 @@ function AdminUsers({ currentUserId }) {
       )}
       {loading ? <p role="status">Loading users…</p> : (
         <>
-          {page.users.length === 0 ? <p>No users to display.</p> : (
+          {page.users.length === 0 ? <p>{search ? "No matching users." : "No users to display."}</p> : (
             <div className="table-scroll">
               <table>
                 <thead><tr><th scope="col">Username</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Roles</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
@@ -144,17 +143,8 @@ function AdminUsers({ currentUserId }) {
                       <td>{user.statusMismatch ? "Sync pending" : user.enabled ? "Active" : "Suspended"}</td>
                       <td>
                         <div className="user-actions">
-                          <form className="user-role-actions" onSubmit={(event) => assignRole(event, user)}>
-                            <select name="role" aria-label={`Role for ${user.username}`} defaultValue=""
-                              disabled={saving || portalRoles.every((role) => user.roles.includes(role))} required>
-                              <option value="" disabled>{user.roles.join(", ") || "Select role"}</option>
-                              {portalRoles.filter((role) => !user.roles.includes(role)).map((role) => (
-                                <option key={role} value={role}>{role}</option>
-                              ))}
-                            </select>
-                            {portalRoles.some((role) => !user.roles.includes(role)) && <button disabled={saving}>Assign</button>}
-                          </form>
-                          <button disabled={saving} onClick={() => setResetting(user)}>Reset password</button>
+                          <button type="button" disabled={saving} onClick={() => setEditingId(user.id)}
+                            aria-label={`Edit ${user.username}`}>Edit</button>
                           {user.id !== currentUserId && <button disabled={saving} onClick={() => updateStatus(user)}>
                             {user.enabled ? "Suspend" : "Activate"}
                           </button>}

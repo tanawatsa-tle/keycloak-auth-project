@@ -104,13 +104,18 @@ export function adminController({
   admin.get("/api/admin/users", requireAuth, requireAdmin, async (req, res) => {
     const pageSize = 20;
     const first = Number(req.query.first ?? 0);
+    const { search = "" } = req.query;
     if (!Number.isSafeInteger(first) || first < 0) {
       return res.status(400).json({ message: "Invalid page offset." });
     }
+    if (typeof search !== "string" || search.length > 200) {
+      return res.status(400).json({ message: "Enter a search term of up to 200 characters." });
+    }
+    const filters = search.trim() ? { search: search.trim() } : {};
     const accessToken = await keycloakAdminToken();
     const [response, countResponse] = await Promise.all([
-      keycloakUsers("", { accessToken, query: { first, max: pageSize } }),
-      keycloakUsers("/count", { accessToken }),
+      keycloakUsers("", { accessToken, query: { ...filters, first, max: pageSize } }),
+      keycloakUsers("/count", { accessToken, query: filters }),
     ]);
     if (!response.ok || !countResponse.ok) {
       return res.status(502).json({ message: "Keycloak could not list users." });
@@ -118,30 +123,36 @@ export function adminController({
     const total = await countResponse.json();
     const users = await response.json();
     const page = users.slice(0, pageSize);
-    const [roles, linkedAccounts] = await Promise.all([
+    const [roles, linkedAccounts, departments] = await Promise.all([
       listRolesForUsers(page, accessToken),
       hospital.query(`
-        SELECT keycloak_user_id AS id, is_active IS TRUE AS active FROM hr.staff
+        SELECT keycloak_user_id AS id, is_active IS TRUE AS active, dept_id AS "departmentId", TRUE AS staff FROM hr.staff
         WHERE keycloak_user_id::text = ANY($1::text[])
         UNION ALL
-        SELECT keycloak_user_id AS id, coalesce((to_jsonb(p)->>'is_active')::boolean, TRUE)
+        SELECT keycloak_user_id AS id, coalesce((to_jsonb(p)->>'is_active')::boolean, TRUE), NULL, FALSE
         FROM emr.patients p WHERE keycloak_user_id::text = ANY($1::text[])
       `, [page.map(({ id }) => id)]),
+      hospital.query("SELECT dept_id AS id, dept_name AS name FROM hr.departments ORDER BY dept_name, dept_id"),
     ]);
-    const hospitalStatuses = new Map(linkedAccounts.map(({ id, active }) => [id, active]));
+    const linkedById = Map.groupBy(linkedAccounts, ({ id }) => id);
     res.set("Cache-Control", "no-store");
     res.json({
       users: page.map(({ id, username, firstName, lastName, email, enabled }, index) => {
-        const hospitalActive = hospitalStatuses.get(id);
+        const links = linkedById.get(id) ?? [];
+        const staff = links.find((link) => link.staff);
+        const hospitalActive = links.every(({ active }) => active);
         return {
           id, username, firstName, lastName, email,
           enabled: enabled && hospitalActive !== false,
-          linked: hospitalStatuses.has(id),
-          statusMismatch: hospitalStatuses.has(id) && hospitalActive !== enabled,
+          linked: links.length > 0,
+          staff: Boolean(staff),
+          departmentId: staff?.departmentId ?? null,
+          statusMismatch: links.some(({ active }) => active !== enabled),
           roles: [...new Set(roles[index].map(normalizeRole).filter((role) =>
             assignableRealmRoles.has(role) || staffTypes.has(role.toUpperCase())))],
         };
       }),
+      departments,
       pageSize,
       hasNext: first + pageSize < total,
       total,
@@ -250,6 +261,49 @@ export function adminController({
     if (response.status === 400) throw accountError("Keycloak rejected the password. Check the realm password rules.", 400);
     if (!response.ok) throw accountError("Keycloak could not reset the password.");
     res.json({ reset: true });
+  });
+
+  admin.put("/api/admin/users/:id/profile", requireAuth, requireAdmin, async (req, res) => {
+    const { id } = req.params;
+    const { username, firstName, lastName, email } = req.body ?? {};
+    if (!validUserId(id) || typeof username !== "string" || !username.trim() || username.trim().length > 255 ||
+        typeof firstName !== "string" || firstName.trim().length > 100 ||
+        typeof lastName !== "string" || lastName.trim().length > 100 ||
+        typeof email !== "string" || email.trim().length > 254 ||
+        (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))) {
+      throw accountError("Enter a valid username, name, and email.", 400);
+    }
+    const accessToken = await currentAdminToken(req);
+    const response = await keycloakUsers(`/${id}`, { accessToken });
+    if (response.status === 404) throw accountError("User not found.", 404);
+    if (!response.ok) throw accountError("Keycloak could not read this account.");
+    const current = await response.json();
+    const fields = { username: username.trim(), firstName: firstName.trim(), lastName: lastName.trim(), email: email.trim() };
+    const updated = await keycloakUsers(`/${id}`, {
+      accessToken, method: "PUT",
+      body: { ...fields, attributes: current.attributes,
+        emailVerified: fields.email === (current.email ?? "") && current.emailVerified === true },
+    });
+    if (updated.status === 409) throw accountError("That username or email is already in use.", 409);
+    if (updated.status === 400) throw accountError("Keycloak rejected the profile fields.", 400);
+    if (!updated.ok) throw accountError("Keycloak could not update this profile.");
+    res.json(fields);
+  });
+
+  admin.put("/api/admin/users/:id/department", requireAuth, requireAdmin, async (req, res) => {
+    const { id } = req.params;
+    const { departmentId } = req.body ?? {};
+    if (!validUserId(id) || !Number.isInteger(departmentId) || departmentId < 1 || departmentId > 2147483647) {
+      throw accountError("Select a staff account and a valid department.", 400);
+    }
+    await currentAdminToken(req);
+    await hospital.accountTransaction(async (db) => {
+      const { rowCount } = await db.query("SELECT 1 FROM hr.departments WHERE dept_id = $1 FOR KEY SHARE", [departmentId]);
+      if (!rowCount) throw accountError("Department not found.", 404);
+      const result = await db.query("UPDATE hr.staff SET dept_id = $2 WHERE keycloak_user_id = $1", [id, departmentId]);
+      if (!result.rowCount) throw accountError("This account is not linked to a staff record.", 409);
+    });
+    res.json({ departmentId });
   });
 
   admin.post("/api/admin/users/:id/roles", requireAuth, requireAdmin, async (req, res) => {

@@ -5,6 +5,8 @@ import { hospital } from "../services/hospital";
 import { Dashboard, PersonalInformation, PatientPage, AdminPage, AuditPage } from "../pages/Dashboards";
 import { PharmacyPage, RegistrationPage, SettingsPage, WardPage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
 
+import NurseTriagePage from "../pages/hospital/NurseTriagePage";
+
 function AppRoutes() {
   const [user, setUser] = useState(null);
   const [access, setAccess] = useState(null);
@@ -35,6 +37,7 @@ function AppRoutes() {
 
   const pages = access?.pages ?? [];
   const links = [
+    [pages.includes("triage"), "/nurse-triage", "Nurse triage"],
     [pages.includes("registration"), "/opd-registration", "OPD registration"],
     [pages.includes("consultation"), "/doctor-consultation", "Consult"],
     [pages.includes("history"), "/patient-care-history", "Patient care history"],
@@ -43,13 +46,13 @@ function AppRoutes() {
     [pages.includes("pharmacy"), "/pharmacy/dispense", "Pharmacy dispensing"],
     [role === "admin" || pages.includes("settings"), "/admin/settings", "Hospital settings"],
   ].filter(([allowed]) => allowed).map(([, path, label]) => [path, label]);
-  const clinicalHome = pages.includes("consultation") ? "/doctor-consultation" : links[0]?.[0];
+  const clinicalHome = pages.includes("triage") ? "/nurse-triage" : pages.includes("consultation") ? "/doctor-consultation" : links[0]?.[0];
   const destination = { patient: "/my-health", admin: "/admin/overview" }[role] ?? clinicalHome;
   return (
     <BrowserRouter>
       <Routes>
         <Route element={<Dashboard role={role} staffType={access?.staffType} user={user} links={links} />}>
-          <Route path="/profile" element={<PersonalInformation user={user} onProfileSaved={setUser} />} />
+          <Route path="/profile" element={<PersonalInformation user={user} department={access?.department} onProfileSaved={setUser} />} />
           <Route path="/my-health/profile" element={<Navigate to="/profile" replace />} />
           <Route path="/patient/profile" element={<Navigate to="/profile" replace />} />
           {role === "patient" && <>
@@ -57,6 +60,7 @@ function AppRoutes() {
             <Route path="/my-health/visits/:visitId" element={<PatientVisitPage />} />
             <Route path="/patient/care" element={<Navigate to="/my-health" replace />} />
           </>}
+          {pages.includes("triage") && <Route path="/nurse-triage" element={<NurseTriagePage />} />}
           {pages.includes("consultation") && <>
             <Route path="/doctor-consultation" element={<ConsultationPage />} />
             <Route path="/doctor-consultation/:visitId" element={<ConsultationPage />} />

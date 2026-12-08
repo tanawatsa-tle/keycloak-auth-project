@@ -203,6 +203,8 @@ END
 $check$;
 COMMIT;`));
   committed = true;
+  const triage = readFileSync(new URL("../../backend/prisma/migrations/20261208000000_nurse_triage_queue/migration.sql", import.meta.url), "utf8");
+  console.log(psql(triage));
 } catch (error) {
   if (!committed) {
     for (const { id } of accounts) {

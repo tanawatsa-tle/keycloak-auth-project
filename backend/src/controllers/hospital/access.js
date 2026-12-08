@@ -11,7 +11,7 @@ export function accessController({ staffFor }, requireAuth) {
     if (staffPages.consultation.includes(staff?.staff_type)) pages.push("history");
     if (user.isAdmin && !pages.includes("settings")) pages.push("settings");
     if (user.realmRoles?.includes("patient")) pages.push("health");
-    res.json({ pages, staffType: staff?.staff_type ?? null });
+    res.json({ pages, staffType: staff?.staff_type ?? null, department: staff?.dept_name ?? null });
   });
 
   return routes;

@@ -136,6 +136,7 @@ model visits {
   visit_type      String            @db.VarChar(20)
   dept_id         Int?
   doctor_staff_id Int?
+  triage_nurse_staff_id Int?
   visit_datetime  DateTime?         @default(now()) @db.Timestamp(6)
   chief_complaint String?
   status          String?           @default("WAITING") @db.VarChar(20)
@@ -143,7 +144,8 @@ model visits {
   clinical_notes  clinical_notes[]
   visit_diagnoses visit_diagnoses[]
   departments     departments?      @relation(fields: [dept_id], references: [dept_id], onDelete: NoAction, onUpdate: NoAction)
-  staff           staff?            @relation(fields: [doctor_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  staff           staff?            @relation("VisitDoctor", fields: [doctor_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+  triage_nurse    staff?            @relation("VisitTriageNurse", fields: [triage_nurse_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
   patients        patients          @relation(fields: [patient_id], references: [patient_id], onDelete: NoAction, onUpdate: NoAction)
   vital_signs     vital_signs[]
   clinical_orders clinical_orders[]
@@ -245,7 +247,8 @@ model staff {
   bed_transfers                                                                         bed_transfers[]
   clinical_notes                                                                        clinical_notes[]
   visit_diagnoses                                                                       visit_diagnoses[]
-  visits                                                                                visits[]
+  visits                                                                                visits[]                     @relation("VisitDoctor")
+  triaged_visits                                                                        visits[]                     @relation("VisitTriageNurse")
   vital_signs                                                                           vital_signs[]
   departments                                                                           departments?                 @relation(fields: [dept_id], references: [dept_id], onDelete: NoAction, onUpdate: NoAction)
   ward_staff_assignments                                                                ward_staff_assignments[]

@@ -88,8 +88,10 @@ const keycloak = {
     return request(`/api/admin/audit?${query}`);
   },
 
-  listUsers(first) {
-    return request(`/api/admin/users?first=${first}`);
+  listUsers(first, search) {
+    const query = new URLSearchParams({ first });
+    if (search) query.set("search", search);
+    return request(`/api/admin/users?${query}`);
   },
 
   createUser(user) {
@@ -117,6 +119,22 @@ const keycloak = {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ enabled }),
+    });
+  },
+
+  updateUserProfile(id, fields) {
+    return request(`/api/admin/users/${encodeURIComponent(id)}/profile`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(fields),
+    });
+  },
+
+  setUserDepartment(id, departmentId) {
+    return request(`/api/admin/users/${encodeURIComponent(id)}/department`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ departmentId }),
     });
   },
 

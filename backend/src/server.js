@@ -11,6 +11,7 @@ import { profileController } from "./controllers/profile.js";
 import { careController } from "./controllers/care.js";
 import { adminController } from "./controllers/admin.js";
 import { accessController } from "./controllers/hospital/access.js";
+import { triageController } from "./controllers/hospital/triage.js";
 import { opdQueueController } from "./controllers/hospital/opd-queue.js";
 import { clinicalController } from "./controllers/hospital/clinical.js";
 import { wardController } from "./controllers/hospital/ward.js";
@@ -296,7 +297,7 @@ async function startServer() {
         requireAuth, requireAdmin, hospital, CLIENT_ID, keycloakAdminToken, keycloakAdmin,
         keycloakUsers, effectiveRealmRoles, normalizeRole, sessionStore,
       }),
-      ...[accessController, opdQueueController, clinicalController, wardController,
+      ...[accessController, opdQueueController, triageController, clinicalController, wardController,
         pharmacyController, settingsController, patientController].map((factory) => factory(hospital, requireAuth)),
       his,
     ];

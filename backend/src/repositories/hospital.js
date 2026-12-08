@@ -37,8 +37,9 @@ export function hospitalStore(connectionString) {
   async function staffFor(user) {
     if (!user.staffId) return null;
     const [staff] = await query(`
-      SELECT staff_id, staff_type, dept_id FROM hr.staff
-      WHERE staff_id = $1 AND keycloak_user_id::text = $2 AND is_active IS TRUE
+      SELECT s.staff_id, s.staff_type, s.dept_id, d.dept_name
+      FROM hr.staff s LEFT JOIN hr.departments d ON d.dept_id = s.dept_id
+      WHERE s.staff_id = $1 AND s.keycloak_user_id::text = $2 AND s.is_active IS TRUE
     `, [user.staffId, user.id]);
     return user.realmRoles?.includes(staff?.staff_type.toLowerCase()) ? staff : null;
   }
