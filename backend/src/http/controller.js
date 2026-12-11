@@ -123,6 +123,6 @@ const documentation = {
   "POST /api/hospital/triage/:visitId/vitals": { body: { vitals }, required: ["vitals"] },
   "POST /api/hospital/opd/:page": { body: { search: { ...string, maxLength: 200 } } },
   "POST /api/hospital/opd/consultation/:visitId": { body: {
-    note: { type: "object" }, vitals, medications: { type: "array", items: { type: "object" } }, finish: { type: "boolean" },
+    note: { type: "object" }, vitals, itemType: { type: "string", enum: ["MED", "LAB", "PROCEDURE"] }, orderItems: { type: "array", items: { type: "object" } }, finish: { type: "boolean" }, admit: { type: "boolean" },
   } },
 };

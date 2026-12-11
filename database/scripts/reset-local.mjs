@@ -180,6 +180,9 @@ try {
     .map(sqlValue).join(",")).map((row) => "(" + row + ")").join(",\n");
   const departments = mockDepartments.map(([id, name]) => `(${id}, ${sqlValue(name)})`).join(", ");
   const ddl = readFileSync(new URL("../hospital.sql", import.meta.url), "utf8");
+  const orderMigration = readFileSync(new URL(
+    "../../backend/prisma/migrations/20261211160000_clinical_order_items/migration.sql", import.meta.url,
+  ), "utf8").replace(/^BEGIN;\s*/, "").replace(/\s*COMMIT;\s*$/, "");
   const mock = readFileSync(new URL("../seeds/mock.sql", import.meta.url), "utf8");
   const patient043 = readFileSync(new URL("../seeds/mock-patient-043.sql", import.meta.url), "utf8");
   console.log(psql(`BEGIN;
@@ -194,6 +197,7 @@ CREATE TEMP TABLE mock_accounts (
 INSERT INTO mock_accounts VALUES ${values};
 ${mock}
 ${patient043}
+${orderMigration}
 DO $check$
 BEGIN
  IF (SELECT count(*) FROM hr.staff JOIN mock_accounts ON keycloak_user_id=user_id WHERE hr.staff.staff_id=mock_accounts.staff_id) <> 26
@@ -211,6 +215,8 @@ COMMIT;`));
     "20261211130000_ward_structure",
     "20261211140000_opd_vitals_queue",
     "20261211150000_opd_doctor_queue_event",
+    "20261211170000_clinical_order_type",
+    "20261211180000_order_item_categories",
   ]) {
     const file = new URL(`../../backend/prisma/migrations/${migration}/migration.sql`, import.meta.url);
     console.log(psql(readFileSync(file, "utf8")));

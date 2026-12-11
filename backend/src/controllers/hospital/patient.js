@@ -64,18 +64,19 @@ export function patientController({ query, patientFor }, requireAuth) {
         ORDER BY d.diagnosed_datetime DESC NULLS LAST, d.diag_id
       `),
       scoped(`
-        SELECT c.item_name AS "Medication", i.quantity AS "Quantity",
-               i.dosage_instruction AS "Instructions", i.frequency AS "Frequency",
+        SELECT i.item_name AS "Medication", i.quantity AS "Quantity",
+               m.dosage_instruction AS "Instructions", m.frequency AS "Frequency",
                concat_ws(' ', prescriber.first_name_th, prescriber.last_name_th) AS "Prescribed by",
                concat_ws(' ', dispenser.first_name_th, dispenser.last_name_th) AS "Dispensed by",
                p.dispense_datetime AS "Dispensed"
         FROM patient_visit v JOIN orders.clinical_orders o USING (visit_id)
         JOIN orders.pharmacy_dispenses p USING (order_id)
-        JOIN orders.order_items i USING (order_id) JOIN master.catalog c ON c.item_id = i.service_item_id
+        JOIN orders.clinical_order_items i USING (order_id)
+        LEFT JOIN orders.order_med_details m ON m.order_item_id = i.id
         LEFT JOIN hr.staff prescriber ON prescriber.staff_id = o.ordered_by_staff_id
         LEFT JOIN hr.staff dispenser ON dispenser.staff_id = p.dispensed_by_staff_id
-        WHERE c.item_type = 'MEDICATION'
-        ORDER BY p.dispense_datetime DESC NULLS LAST, p.dispense_id DESC, i.item_id
+        WHERE i.item_type = 'MED'
+        ORDER BY p.dispense_datetime DESC NULLS LAST, p.dispense_id DESC, i.id
       `),
       scoped(`
         SELECT n.recorded_datetime AS "Recorded", n.note_type AS "Type",
@@ -95,11 +96,12 @@ export function patientController({ query, patientFor }, requireAuth) {
         ORDER BY s.recorded_datetime DESC NULLS LAST, s.vital_id DESC
       `),
       scoped(`
-        SELECT c.item_name AS "Test", i.result_summary AS "Result", o.order_datetime AS "Ordered"
+        SELECT i.item_name AS "Test", l.result_value AS "Result", o.order_datetime AS "Ordered"
         FROM patient_visit v JOIN orders.clinical_orders o USING (visit_id)
-        JOIN orders.order_items i USING (order_id) JOIN master.catalog c ON c.item_id = i.service_item_id
-        WHERE c.item_type = 'LAB' AND nullif(trim(i.result_summary), '') IS NOT NULL
-        ORDER BY o.order_datetime DESC NULLS LAST, i.item_id
+        JOIN orders.clinical_order_items i USING (order_id)
+        JOIN orders.order_lab_results l ON l.order_item_id = i.id
+        WHERE i.item_type = 'LAB' AND nullif(trim(l.result_value), '') IS NOT NULL
+        ORDER BY o.order_datetime DESC NULLS LAST, i.id
       `),
     ]);
     res.json({ patient, visit, doctors, wards, diagnoses, medications, notes, vitals, labs });

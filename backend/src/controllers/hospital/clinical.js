@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { hospitalController } from "./controller.js";
 import { staffPages } from "../../constants/hospital-access.js";
 import { insertVisitVitals, latestVisitVitals, parseVitals } from "../../repositories/consultation-vitals.js";
@@ -16,30 +17,29 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
     const [patient] = await query(`
       SELECT p.patient_id AS hn, concat_ws(' ', p.first_name_th, p.last_name_th) AS name,
              p.allergies, v.chief_complaint AS "chiefComplaint", v.status,
+             a.admission_id AS "admissionId", a.status AS "admissionStatus",
              (v.doctor_staff_id IS NULL OR v.doctor_staff_id = $3) AS "ownVisit"
       FROM emr.visits v JOIN emr.patients p USING (patient_id)
+      LEFT JOIN emr.admissions a ON a.visit_id = v.visit_id
       WHERE v.visit_id = $1 AND v.dept_id = $2 AND v.visit_type = 'OPD'
-        AND v.status IN ('WAITING', 'IN_CONSULTATION', 'PHARMACY')
+        AND (v.status IN ('WAITING', 'IN_CONSULTATION', 'PHARMACY')
+          OR (a.admission_id IS NOT NULL AND v.doctor_staff_id = $3))
     `, [req.params.visitId, staff.dept_id, staff.staff_id]);
     if (!patient) return res.status(404).json({ message: "This visit is outside your active department queue." });
     recordPatientView(req.session.user, { id: patient.hn, accountId: patient.hn });
-    const canRecord = patient.status === "IN_CONSULTATION" && (staff.staff_type === "NURSE" || patient.ownVisit);
-    const canPrescribe = canRecord && staff.staff_type === "DOCTOR";
-    const medications = canPrescribe
-      ? await query("SELECT item_id AS id, item_name AS name FROM master.catalog WHERE item_type = 'MEDICATION' ORDER BY item_name, item_id")
-      : [];
+    const canRecord = patient.status === "IN_CONSULTATION" && patient.ownVisit;
+    const canPrescribe = canRecord;
     const [latestNote] = await query(`
       SELECT ${noteColumns}
       FROM emr.clinical_notes
       WHERE visit_id = $1 AND recorded_by_staff_id = $2 AND note_type = $3
       ORDER BY recorded_datetime DESC NULLS LAST, note_id DESC
       LIMIT 1
-    `, [req.params.visitId, staff.staff_id, staff.staff_type === "DOCTOR" ? "OPD_NOTE" : "NURSE_NOTE"]);
+    `, [req.params.visitId, staff.staff_id, "OPD_NOTE"]);
     res.json({
       patient,
       latestNote: latestNote ?? null,
       latestVitals: await latestVisitVitals(query, req.params.visitId),
-      medications,
       canRecord,
       canPrescribe,
     });
@@ -51,16 +51,17 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
       return res.status(403).json({ message: "Consultation access is required." });
     }
     if (!req.is("application/json")) return res.status(415).json({ message: "A JSON request is required." });
-    const { note = {}, vitals = {}, medications = [], finish = false } = req.body ?? {};
+    const body = req.body ?? {};
+    const { note = {}, vitals = {}, orderItems = body.medications ?? [], finish = false, admit = false } = body;
+    const itemType = body.itemType ?? (body.orderType === "IN_HOSPITAL" ? "LAB" : "MED");
+    const isLab = itemType === "LAB";
+    const isMed = itemType === "MED";
     const fields = ["subjective", "objective", "assessment", "plan"];
-    const isDoctor = staff.staff_type === "DOCTOR";
     if (!note || typeof note !== "object" || Array.isArray(note) ||
         fields.some((field) => note[field] !== undefined && (typeof note[field] !== "string" || note[field].length > 5000)) ||
-        !Array.isArray(medications) || medications.length > 20 || typeof finish !== "boolean") {
-      return res.status(400).json({ message: "Check the consultation fields and medication list." });
-    }
-    if (!isDoctor && (medications.length || finish)) {
-      return res.status(403).json({ message: "Only a doctor can prescribe or finish the consultation." });
+        !["MED", "LAB", "PROCEDURE"].includes(itemType) || !Array.isArray(orderItems) || orderItems.length > 20 ||
+        typeof finish !== "boolean" || typeof admit !== "boolean" || (admit && (finish || orderItems.length))) {
+      return res.status(400).json({ message: "Check the consultation fields and order items." });
     }
 
     const vitalValues = parseVitals(vitals);
@@ -68,34 +69,42 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
     const hasVitals = vitalValues.some((value) => value !== null);
     const noteValues = fields.map((field) => note[field]?.trim() || null);
     const hasNote = noteValues.some(Boolean);
-    if (!hasNote && !hasVitals && !medications.length && !finish) {
-      return res.status(400).json({ message: "Enter a note, record vital signs, or add a medication before saving." });
+    if (!hasNote && !hasVitals && !orderItems.length && !finish && !admit) {
+      return res.status(400).json({ message: "Enter a note, record vital signs, or add an order item before saving." });
     }
-    const invalidMedication = medications.some((item) =>
-      !item || typeof item.id !== "string" || item.id.length > 20 ||
-      typeof item.quantity !== "string" || !/^[0-9]{1,8}(\.[0-9]{1,2})?$/.test(item.quantity) || Number(item.quantity) <= 0 ||
-      typeof item.instructions !== "string" || !item.instructions.trim() || item.instructions.length > 2000 ||
-      typeof item.frequency !== "string" || item.frequency.length > 30);
-    if (invalidMedication || new Set(medications.map(({ id }) => id)).size !== medications.length) {
-      return res.status(400).json({ message: "Enter a positive quantity and instructions for each distinct medication." });
+    const invalidItem = orderItems.some((item) => {
+      if (!item || typeof item.name !== "string" || !item.name.trim() || item.name.trim().length > 200) return true;
+      if (isLab) return item.tubeColor !== undefined && (typeof item.tubeColor !== "string" || item.tubeColor.length > 30);
+      if (!isMed) return false;
+      const medType = item.medType ?? (body.itemType === undefined ? "TAKE_HOME" : null);
+      return !["INJECTION", "TAKE_HOME"].includes(medType) ||
+        typeof item.quantity !== "string" || !/^[0-9]{1,8}(\.[0-9]{1,2})?$/.test(item.quantity) || Number(item.quantity) <= 0 ||
+        typeof item.instructions !== "string" || !item.instructions.trim() || item.instructions.length > 2000 ||
+        typeof item.frequency !== "string" || item.frequency.length > 30 ||
+        (item.dosePerTime !== undefined && (typeof item.dosePerTime !== "string" || item.dosePerTime.length > 100)) ||
+        (item.route && !(medType === "INJECTION" ? ["IV", "IM", "SC"] : ["ORAL"]).includes(item.route));
+    });
+    if (invalidItem) {
+      return res.status(400).json({ message: "Check the name and details for each order item." });
     }
+    const takeHome = (item) => isMed && (item.medType ?? "TAKE_HOME") === "TAKE_HOME";
+    const sendToPharmacy = orderItems.some(takeHome);
     const result = await accountTransaction(async (client) => {
       const [visit] = (await client.query(`
         SELECT visit_id, status, doctor_staff_id FROM emr.visits
         WHERE visit_id = $1 AND dept_id = $2 AND visit_type = 'OPD' FOR UPDATE
       `, [req.params.visitId, staff.dept_id])).rows;
       if (!visit) return { code: 404, message: "Visit not found in your department." };
-      if (visit.status !== "IN_CONSULTATION" ||
-          (isDoctor && visit.doctor_staff_id !== null && visit.doctor_staff_id !== staff.staff_id)) {
-        return { code: 409, message: "This visit is no longer available for editing." };
+      if (admit && visit.doctor_staff_id === staff.staff_id) {
+        const { rows: [existing] } = await client.query(`
+          SELECT admission_id AS "admissionId", status AS "admissionStatus"
+          FROM emr.admissions WHERE visit_id = $1
+        `, [visit.visit_id]);
+        if (existing) return { ...existing, status: visit.status };
       }
-
-      if (medications.length) {
-        const catalog = await client.query(`
-          SELECT item_id FROM master.catalog WHERE item_type = 'MEDICATION' AND item_id = ANY($1)
-          FOR SHARE
-        `, [medications.map(({ id }) => id)]);
-        if (catalog.rowCount !== medications.length) return { code: 400, message: "Select medications from the hospital catalog." };
+      if (visit.status !== "IN_CONSULTATION" ||
+          (visit.doctor_staff_id !== null && visit.doctor_staff_id !== staff.staff_id)) {
+        return { code: 409, message: "This visit is no longer available for editing." };
       }
 
       let savedNote;
@@ -105,30 +114,65 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
             (visit_id, recorded_by_staff_id, note_type, subjective, objective, assessment, plan)
           VALUES ($1, $2, $3, $4, $5, $6, $7)
           RETURNING ${noteColumns}
-        `, [visit.visit_id, staff.staff_id, isDoctor ? "OPD_NOTE" : "NURSE_NOTE", ...noteValues]);
+        `, [visit.visit_id, staff.staff_id, "OPD_NOTE", ...noteValues]);
         [savedNote] = rows;
       }
 
       const savedVitals = hasVitals ? await insertVisitVitals(client, visit.visit_id, staff.staff_id, vitalValues) : undefined;
 
-      if (medications.length) {
-        const [{ order_id: orderId }] = (await client.query(`
-          INSERT INTO orders.clinical_orders (visit_id, ordered_by_staff_id, status)
-          VALUES ($1, $2, 'PENDING') RETURNING order_id
-        `, [visit.visit_id, staff.staff_id])).rows;
-        for (const { id, quantity, instructions, frequency } of medications) {
+      const orderIds = new Map();
+      for (const entry of orderItems) {
+        const orderType = takeHome(entry) ? "TAKE_HOME" : "IN_HOSPITAL";
+        if (!orderIds.has(orderType)) {
+          const { rows: [order] } = await client.query(`
+            INSERT INTO orders.clinical_orders (visit_id, ordered_by_staff_id, order_type, status)
+            VALUES ($1, $2, $3, 'PENDING') RETURNING order_id
+          `, [visit.visit_id, staff.staff_id, orderType]);
+          orderIds.set(orderType, order.order_id);
+        }
+        const { name, quantity, instructions, frequency, tubeColor, dosePerTime, route } = entry;
+        const { rows: [item] } = await client.query(`
+          INSERT INTO orders.clinical_order_items (order_id, item_name, item_type, quantity)
+          VALUES ($1, $2, $3, $4) RETURNING id
+        `, [orderIds.get(orderType), name.trim(), itemType, isMed ? quantity : 1]);
+        if (isLab) {
           await client.query(`
-            INSERT INTO orders.order_items (order_id, service_item_id, quantity, dosage_instruction, frequency)
-            VALUES ($1, $2, $3, $4, $5)
-          `, [orderId, id, quantity, instructions.trim(), frequency.trim() || null]);
+            INSERT INTO orders.order_lab_results (order_item_id, tube_color) VALUES ($1, $2)
+          `, [item.id, tubeColor?.trim() || null]);
+        } else if (isMed) {
+          const medType = takeHome(entry) ? "TAKE_HOME" : "INJECTION";
+          await client.query(`
+            INSERT INTO orders.order_med_details
+              (order_item_id, type, dose_per_time, frequency, dosage_instruction, route)
+            VALUES ($1, $2, $3, $4, $5, $6)
+          `, [item.id, medType, dosePerTime?.trim() || null, frequency.trim() || null,
+            instructions.trim(), route || (medType === "TAKE_HOME" ? "ORAL" : null)]);
         }
       }
-      const status = medications.length ? "PHARMACY" : finish ? "COMPLETED" : "IN_CONSULTATION";
+      let admission;
+      if (admit) {
+        const admissionId = "AN-" + randomBytes(8).toString("hex").toUpperCase();
+        const { rows } = await client.query(`
+          INSERT INTO emr.admissions (admission_id, visit_id, patient_id, admit_datetime, status)
+          SELECT $1, visit_id, patient_id, NULL, 'REQUESTED' FROM emr.visits WHERE visit_id = $2
+          RETURNING admission_id AS "admissionId", status AS "admissionStatus"
+        `, [admissionId, visit.visit_id]);
+        [admission] = rows;
+        await client.query(`
+          INSERT INTO emr.admission_care_team (admission_id, staff_id, care_role)
+          VALUES ($1, $2, 'ATTENDING_DOCTOR')
+        `, [admissionId, staff.staff_id]);
+        await client.query(`
+          UPDATE orders.clinical_orders SET admission_id = $1
+          WHERE visit_id = $2 AND order_type = 'IN_HOSPITAL' AND admission_id IS NULL
+        `, [admissionId, visit.visit_id]);
+      }
+      const status = sendToPharmacy ? "PHARMACY" : finish || admit ? "COMPLETED" : "IN_CONSULTATION";
       await client.query(`
         UPDATE emr.visits SET status = $2, doctor_staff_id = COALESCE(doctor_staff_id, $3)
         WHERE visit_id = $1
-      `, [visit.visit_id, status, isDoctor ? staff.staff_id : null]);
-      return { status, savedNote, savedVitals };
+      `, [visit.visit_id, status, staff.staff_id]);
+      return { status, savedNote, savedVitals, ...admission };
     });
     if (result.code) return res.status(result.code).json({ message: result.message });
     res.json(result);
@@ -208,22 +252,22 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
               FROM history h JOIN emr.visit_diagnoses d USING (visit_id)
               JOIN master.icd10 i ON i.code = d.icd10_code
               ORDER BY d.diagnosed_datetime DESC NULLS LAST, d.diag_id DESC`),
-      scoped(`SELECT o.visit_id AS "Visit (VN)", c.item_name AS "Test", i.result_summary AS "Result",
+      scoped(`SELECT o.visit_id AS "Visit (VN)", i.item_name AS "Test", l.result_value AS "Result",
                      o.order_datetime AS "Ordered"
               FROM history h JOIN orders.clinical_orders o USING (visit_id)
-              JOIN orders.order_items i USING (order_id)
-              JOIN master.catalog c ON c.item_id = i.service_item_id
-              WHERE c.item_type = 'LAB' AND i.result_summary IS NOT NULL
-              ORDER BY o.order_datetime DESC NULLS LAST, i.item_id`),
-      scoped(`SELECT o.visit_id AS "Visit (VN)", c.item_name AS "Medication", i.quantity AS "Quantity",
-                     i.dosage_instruction AS "Instructions", i.frequency AS "Frequency",
+              JOIN orders.clinical_order_items i USING (order_id)
+              JOIN orders.order_lab_results l ON l.order_item_id = i.id
+              WHERE i.item_type = 'LAB' AND l.result_value IS NOT NULL
+              ORDER BY o.order_datetime DESC NULLS LAST, i.id`),
+      scoped(`SELECT o.visit_id AS "Visit (VN)", i.item_name AS "Medication", i.quantity AS "Quantity",
+                     m.dosage_instruction AS "Instructions", m.frequency AS "Frequency",
                      p.dispense_datetime AS "Dispensed"
               FROM history h JOIN orders.clinical_orders o USING (visit_id)
               JOIN orders.pharmacy_dispenses p USING (order_id)
-              JOIN orders.order_items i USING (order_id)
-              JOIN master.catalog c ON c.item_id = i.service_item_id
-              WHERE c.item_type = 'MEDICATION'
-              ORDER BY p.dispense_datetime DESC NULLS LAST, p.dispense_id DESC, i.item_id`),
+              JOIN orders.clinical_order_items i USING (order_id)
+              LEFT JOIN orders.order_med_details m ON m.order_item_id = i.id
+              WHERE i.item_type = 'MED'
+              ORDER BY p.dispense_datetime DESC NULLS LAST, p.dispense_id DESC, i.id`),
     ]);
     res.json({ patient, sections: { "Doctor visits": visits, "Treatment notes": notes, "Vital signs": vitals, Diagnoses: diagnoses, "Dispensed medications": dispenses, "Lab results": labs } });
   });

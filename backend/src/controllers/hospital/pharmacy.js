@@ -11,16 +11,16 @@ export function pharmacyController({ query, staffFor }, requireAuth) {
     }
     const rows = await query(`
       SELECT o.order_id AS "Order", p.patient_id AS "Patient (HN)",
-             c.item_name AS "Medication", i.quantity AS "Quantity",
-             i.dosage_instruction AS "Instructions", p.allergies AS "Allergies",
+             i.item_name AS "Medication", i.quantity AS "Quantity",
+             m.dosage_instruction AS "Instructions", p.allergies AS "Allergies",
              o.status AS "Status", o.order_datetime AS "Ordered"
-      FROM orders.clinical_orders o JOIN orders.order_items i USING (order_id)
-      JOIN master.catalog c ON c.item_id = i.service_item_id
+      FROM orders.clinical_orders o JOIN orders.clinical_order_items i USING (order_id)
+      JOIN orders.order_med_details m ON m.order_item_id = i.id AND m.type = 'TAKE_HOME'
       JOIN emr.visits v USING (visit_id) JOIN emr.patients p USING (patient_id)
-      WHERE c.item_type = 'MEDICATION'
+      WHERE i.item_type = 'MED'
         AND NOT EXISTS (SELECT 1 FROM orders.pharmacy_dispenses pd WHERE pd.order_id = o.order_id)
         AND o.status IN ('PENDING', 'ACKNOWLEDGED', 'VERIFIED')
-      ORDER BY o.order_datetime, o.order_id, i.item_id
+      ORDER BY o.order_datetime, o.order_id, i.id
     `);
     res.json({ rows });
   });

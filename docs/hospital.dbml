@@ -185,25 +185,22 @@ Table hr.ward_staff_assignments {
   end_date date
 }
 
-Table master.catalog {
-  item_id varchar(20) [pk]
-  item_type varchar(20) [not null]
-  item_name varchar(200) [not null]
-  unit varchar(30)
-  unit_price decimal(10,2) [not null, default: 0.00]
-}
-
 Table master.icd10 {
   code varchar(10) [pk]
   description_en text [not null]
   description_th text
 }
 
+Enum orders.clinical_order_type {
+  TAKE_HOME
+  IN_HOSPITAL
+}
+
 Table orders.clinical_orders {
+  order_type orders.clinical_order_type [not null, default: 'TAKE_HOME']
   order_id integer [pk, increment]
   visit_id varchar(20) [not null]
   admission_id varchar(20)
-  ward_id integer
   ordered_by_staff_id integer [not null]
   acknowledged_by_staff_id integer
   order_datetime timestamp(6) [default: `now()`]
@@ -226,14 +223,61 @@ Table orders.medication_administrations {
   status varchar(20) [default: 'SCHEDULED']
 }
 
-Table orders.order_items {
-  item_id integer [pk, increment]
+Enum orders.order_item_type {
+  MED
+  LAB
+  PROCEDURE
+}
+
+Enum orders.order_item_status {
+  PENDING
+  VERIFIED
+  ACKNOWLEDGED
+  COMPLETED
+  CANCELLED
+  DISPENSED
+}
+
+Enum orders.medication_route {
+  ORAL
+  IV
+  IM
+  SC
+  TOPICAL
+  INHALATION
+  OTHER
+}
+
+Table orders.clinical_order_items {
+  id integer [pk, increment]
   order_id integer [not null]
-  service_item_id varchar(20) [not null]
+  item_name varchar(200) [not null]
+  item_type orders.order_item_type [not null]
   quantity decimal(10,2) [not null]
-  dosage_instruction text
+  unit_price decimal(10,2) [not null, default: 0]
+  item_status orders.order_item_status [not null, default: 'PENDING']
+}
+
+Table orders.order_lab_results {
+  order_item_id integer [pk]
+  tube_color varchar(30)
+  result_value text
+  result_unit varchar(30)
+  is_abnormal boolean
+}
+
+Enum orders.med_order_type {
+  INJECTION
+  TAKE_HOME
+}
+
+Table orders.order_med_details {
+  type orders.med_order_type [not null]
+  order_item_id integer [pk]
+  dose_per_time varchar(100)
   frequency varchar(30)
-  result_summary text
+  dosage_instruction text
+  route orders.medication_route
 }
 
 Table orders.pharmacy_dispenses {
@@ -290,13 +334,14 @@ Ref: orders.clinical_orders.acknowledged_by_staff_id > hr.staff.staff_id [delete
 Ref: orders.clinical_orders.admission_id > emr.admissions.admission_id [delete: no action, update: no action]
 Ref: orders.clinical_orders.ordered_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
 Ref: orders.clinical_orders.visit_id > emr.visits.visit_id [delete: no action, update: no action]
-Ref: orders.clinical_orders.ward_id > facility.wards.ward_id [delete: no action, update: no action]
 Ref: orders.medication_administrations.administered_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
 Ref: orders.medication_administrations.admission_id > emr.admissions.admission_id [delete: no action, update: no action]
 Ref: orders.medication_administrations.co_signed_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
-Ref: orders.medication_administrations.order_item_id > orders.order_items.item_id [delete: no action, update: no action]
-Ref: orders.order_items.order_id > orders.clinical_orders.order_id [delete: cascade, update: no action]
-Ref: orders.order_items.service_item_id > master.catalog.item_id [delete: no action, update: no action]
+Ref: orders.medication_administrations.order_item_id > orders.clinical_order_items.id [delete: no action, update: no action]
+Ref: orders.clinical_order_items.order_id > orders.clinical_orders.order_id [delete: cascade, update: no action]
 Ref: orders.pharmacy_dispenses.dispensed_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
 Ref: orders.pharmacy_dispenses.order_id > orders.clinical_orders.order_id [delete: no action, update: no action]
 Ref: orders.pharmacy_dispenses.received_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+
+Ref: orders.clinical_order_items.id - orders.order_lab_results.order_item_id [delete: cascade]
+Ref: orders.clinical_order_items.id - orders.order_med_details.order_item_id [delete: cascade]

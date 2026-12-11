@@ -50,13 +50,12 @@ export function wardController({ query, staffFor }, requireAuth) {
       WHERE r.ward_id = $1 ORDER BY r.room_number, b.bed_number, b.bed_id
     ` : `
       SELECT b.bed_number AS "Bed", p.patient_id AS "Patient (HN)",
-             c.item_name AS "Medication", m.scheduled_time AS "Scheduled",
+             i.item_name AS "Medication", m.scheduled_time AS "Scheduled",
              m.actual_given_time AS "Given", m.status AS "Status"
       FROM accessible_beds a JOIN facility.beds b USING (bed_id)
       JOIN emr.admissions e USING (admission_id) JOIN emr.patients p USING (patient_id)
       JOIN orders.medication_administrations m USING (admission_id)
-      JOIN orders.order_items i ON i.item_id = m.order_item_id
-      JOIN master.catalog c ON c.item_id = i.service_item_id
+      JOIN orders.clinical_order_items i ON i.id = m.order_item_id
       WHERE m.status IN ('GIVEN', 'HELD', 'REFUSED')
       ORDER BY m.scheduled_time DESC, m.mar_id
     `;

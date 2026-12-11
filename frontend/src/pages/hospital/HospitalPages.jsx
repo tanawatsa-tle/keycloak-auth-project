@@ -57,7 +57,6 @@ const sectionColumns = {
   Departments: ["Department ID", "Department"],
   Wards: ["Ward", "Type", "Department"],
   Rooms: ["Ward", "Room", "Type", "Beds", "Daily rate"],
-  Catalog: ["Code", "Item", "Type", "Price"],
   Diagnoses: ["Visit (VN)", "Code", "Diagnosis", "Recorded"],
 };
 const dateColumns = new Set(["Visit time", "Ordered", "Scheduled", "Given", "Recorded", "Dispensed"]);
@@ -234,30 +233,46 @@ export function ConsultationPage() {
 
 const draftPageSize = 4;
 
-function ConsultationForm({ path, patient, medications, canRecord, canPrescribe, latestNote, latestVitals }) {
+const labTests = ["Complete blood count (CBC)", "Fasting blood glucose", "HbA1c", "Creatinine", "Lipid panel", "Urinalysis"];
+const orderLabels = { LAB: "Lab test", PROCEDURE: "Procedure", MED: "Medication" };
+const mockMedications = {
+  INJECTION: ["Ceftriaxone injection", "Dexamethasone injection", "Lidocaine injection", "Ondansetron injection"],
+  TAKE_HOME: ["Amoxicillin capsule", "Cetirizine tablet", "Ibuprofen tablet", "Omeprazole capsule", "Paracetamol tablet"],
+};
+
+function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, latestVitals }) {
   const [savedNote, setSavedNote] = useState(latestNote);
   const [savedVitals, setSavedVitals] = useState(latestVitals);
   const [editingVitals, setEditingVitals] = useState(false);
   const [orders, setOrders] = useState([]);
+  const [itemType, setItemType] = useState("MED");
+  const isLab = itemType === "LAB";
+  const isMed = itemType === "MED";
+  const itemLabel = orderLabels[itemType];
+  const medicationListId = useId();
   const [draftPage, setDraftPage] = useState(1);
   const draftPageCount = Math.ceil(orders.length / draftPageSize);
   const firstDraft = (draftPage - 1) * draftPageSize;
 
-  function addMedication() {
-    setOrders([...orders, { key: crypto.randomUUID(), id: "", quantity: "", instructions: "", frequency: "" }]);
+  function addOrderItem() {
+    setOrders([...orders, { key: crypto.randomUUID(), name: "", medType: "", quantity: "", instructions: "", frequency: "", tubeColor: "", dosePerTime: "", route: "" }]);
     setDraftPage(Math.floor(orders.length / draftPageSize) + 1);
   }
 
-  function updateMedication(key, field, value) {
-    setOrders((current) => current.map((order) => order.key === key ? { ...order, [field]: value } : order));
+  function updateOrderItem(key, field, value) {
+    setOrders((current) => current.map((order) => order.key === key
+      ? { ...order, ...(field === "medType" && { name: "", route: "" }), [field]: value }
+      : order));
   }
 
-  function removeMedication(key) {
+  function removeOrderItem(key) {
     const remaining = orders.filter((order) => order.key !== key);
     setOrders(remaining);
     setDraftPage(Math.min(draftPage, Math.max(1, Math.ceil(remaining.length / draftPageSize))));
   }
   const [status, setStatus] = useState(patient.status);
+  const [admissionId, setAdmissionId] = useState(patient.admissionId);
+  const [admissionStatus, setAdmissionStatus] = useState(patient.admissionStatus);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState(null);
   const editable = canRecord && status === "IN_CONSULTATION";
@@ -272,28 +287,36 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
       setMessage({ error: true, text: "Enter at least one vital sign or cancel the edit." });
       return;
     }
-    const invalidIndex = orders.findIndex(({ id, quantity, instructions }) =>
-      !id || !/^[0-9]{1,8}(\.[0-9]{1,2})?$/.test(quantity) || Number(quantity) <= 0 || !instructions.trim());
+    const invalidIndex = orders.findIndex(({ name, medType, quantity, instructions }) =>
+      !name.trim() || (isMed && (!medType || !/^[0-9]{1,8}(\.[0-9]{1,2})?$/.test(quantity) ||
+        Number(quantity) <= 0 || !instructions.trim())));
     if (invalidIndex !== -1) {
       setDraftPage(Math.floor(invalidIndex / draftPageSize) + 1);
-      setMessage({ error: true, text: `Check the medication, quantity, and instructions for medication ${invalidIndex + 1}.` });
+      setMessage({ error: true, text: `Check the name, quantity, and details for order item ${invalidIndex + 1}.` });
       return;
     }
-    const items = orders.map(({ id, quantity, instructions, frequency }) => ({ id, quantity, instructions, frequency }));
+    const items = orders.map(({ name, medType, quantity, instructions, frequency, tubeColor, dosePerTime, route }) => ({
+      name, ...(isMed && { medType, quantity, instructions, frequency, dosePerTime, route }), ...(isLab && { tubeColor }),
+    }));
     setSaving(true);
     setMessage(null);
     try {
+      const action = event.nativeEvent.submitter?.value;
       const result = await hospital.getHospitalData(path, undefined, JSON.stringify({
-        note, vitals, medications: items, finish: event.nativeEvent.submitter?.value === "finish",
+        note, vitals, itemType, orderItems: items, finish: action === "finish", admit: action === "admit",
       }));
       setStatus(result.status);
+      if (result.admissionId) {
+        setAdmissionId(result.admissionId);
+        setAdmissionStatus(result.admissionStatus);
+      }
       if (result.savedNote) setSavedNote(result.savedNote);
       if (result.savedVitals) setSavedVitals(result.savedVitals);
       setEditingVitals(false);
-      setMessage({ text: {
+      setMessage({ text: result.admissionId ? "Admission request saved." : {
         PHARMACY: "Medication order sent to the pharmacy queue.",
         COMPLETED: "Consultation completed.",
-        IN_CONSULTATION: "Consultation records saved.",
+        IN_CONSULTATION: items.length ? `${itemLabel} order saved.` : "Consultation records saved.",
       }[result.status] });
       form.reset();
       setOrders([]);
@@ -311,6 +334,7 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
       <dl className="info-list">
         <div><dt>Chief complaint</dt><dd>{patient.chiefComplaint || "Not recorded"}</dd></div>
         <div><dt>Allergies</dt><dd>{patient.allergies || "Not recorded"}</dd></div>
+        {admissionId && <div><dt>Admission (AN)</dt><dd>{admissionId} · {admissionStatus === "REQUESTED" ? "Requested" : admissionStatus}</dd></div>}
       </dl>
     </section>
     {message && <p className={`dashboard-section ${message.error ? "dashboard-error" : ""}`}
@@ -322,32 +346,68 @@ function ConsultationForm({ path, patient, medications, canRecord, canPrescribe,
         onEdit={canPrescribe ? () => setEditingVitals(!editingVitals) : undefined} />}
       {editingVitals && <VitalFields disabled={saving} initialValues={savedVitals} />}
       {canPrescribe && <fieldset className="dashboard-section" disabled={saving}>
-        <legend>Medication order</legend>
-        {!medications.length && <p>No medications are configured in the catalog.</p>}
-        {orders.slice(firstDraft, firstDraft + draftPageSize).map(({ key, id, quantity, instructions, frequency }, index) => <div className="ward-group" key={key}>
-          <div className="section-heading"><h2>Medication {firstDraft + index + 1}</h2>
-            <button type="button" onClick={() => removeMedication(key)}>Remove</button></div>
+        <legend>Clinical order</legend>
+        {isMed && Object.entries(mockMedications).map(([type, names]) => (
+          <datalist id={`${medicationListId}-${type}`} key={type}>
+            {names.map((name) => <option key={name} value={name} />)}
+          </datalist>
+        ))}
+        <div className="clinical-fields">
+          <label>Order category<select value={itemType} disabled={orders.length > 0} onChange={(event) => setItemType(event.target.value)}>
+            <option value="LAB">Lab</option>
+            <option value="PROCEDURE">Procedure</option>
+            <option value="MED">Med</option>
+          </select></label>
+        </div>
+        {orders.slice(firstDraft, firstDraft + draftPageSize).map((item, index) => <div className="ward-group" key={item.key}>
+          <div className="section-heading"><h2>{itemLabel} {firstDraft + index + 1}</h2>
+            <button type="button" onClick={() => removeOrderItem(item.key)}>Remove</button></div>
           <div className="clinical-fields">
-            <label>Medication<select value={id} onChange={(event) => updateMedication(key, "id", event.target.value)} required>
-              <option value="" disabled>Select a medication</option>
-              {medications.map(({ id, name }) => <option key={id} value={id}>{name} ({id})</option>)}
-            </select></label>
-            <label>Quantity<input value={quantity} onChange={(event) => updateMedication(key, "quantity", event.target.value)}
-              inputMode="decimal" type="number" min="0.01" max="99999999.99" step="0.01" required /></label>
-            <label>Dosage instructions<textarea value={instructions} onChange={(event) => updateMedication(key, "instructions", event.target.value)}
-              rows={2} maxLength={2000} required /></label>
-            <label>Frequency<input value={frequency} onChange={(event) => updateMedication(key, "frequency", event.target.value)} maxLength={30} /></label>
+            {isMed && <label>Medication type<select value={item.medType}
+              onChange={(event) => updateOrderItem(item.key, "medType", event.target.value)} required>
+              <option value="" disabled>Select medication type</option>
+              <option value="INJECTION">Injection</option>
+              <option value="TAKE_HOME">Take home (oral)</option>
+            </select></label>}
+            {isLab && <>
+              <label>Lab test<select value={item.name} onChange={(event) => updateOrderItem(item.key, "name", event.target.value)} required>
+                <option value="" disabled>Select a test</option>
+                {labTests.map((test) => <option key={test} value={test}>{test}</option>)}
+              </select></label>
+              <label>Tube color<input value={item.tubeColor} onChange={(event) => updateOrderItem(item.key, "tubeColor", event.target.value)}
+                maxLength={30} /></label>
+            </>}
+            {(!isLab && (!isMed || item.medType)) && <label>{itemLabel} name<input value={item.name}
+              list={isMed ? `${medicationListId}-${item.medType}` : undefined}
+              placeholder={isMed ? "Select or type a medication name" : undefined}
+              autoComplete={isMed ? "off" : undefined}
+              onChange={(event) => updateOrderItem(item.key, "name", event.target.value)} maxLength={200} required /></label>}
+            {isMed && item.medType && <>
+              <label>Quantity<input value={item.quantity} onChange={(event) => updateOrderItem(item.key, "quantity", event.target.value)}
+                inputMode="decimal" type="number" min="0.01" max="99999999.99" step="0.01" required /></label>
+              <label>Dose per time<input value={item.dosePerTime} onChange={(event) => updateOrderItem(item.key, "dosePerTime", event.target.value)}
+                maxLength={100} /></label>
+              <label>Frequency<input value={item.frequency} onChange={(event) => updateOrderItem(item.key, "frequency", event.target.value)}
+                maxLength={30} /></label>
+              {item.medType === "INJECTION" && <label>Injection route<select value={item.route}
+                onChange={(event) => updateOrderItem(item.key, "route", event.target.value)}>
+                <option value="">Select route</option><option value="IV">IV</option><option value="IM">IM</option><option value="SC">SC</option>
+              </select></label>}
+              <label>Dosage instructions<textarea value={item.instructions}
+                onChange={(event) => updateOrderItem(item.key, "instructions", event.target.value)} rows={2} maxLength={2000} required /></label>
+            </>}
           </div>
         </div>)}
-        <Pagination page={draftPage} pageCount={draftPageCount} onChange={setDraftPage} label="Medication draft pages" />
-        {medications.length > 0 && <button type="button" className="clinical-add" disabled={orders.length >= 20}
-          onClick={addMedication}>Add medication</button>}
+        <Pagination page={draftPage} pageCount={draftPageCount} onChange={setDraftPage} label="Order draft pages" />
+        <button type="button" className="clinical-add" disabled={orders.length >= 20}
+          onClick={addOrderItem}>Add {itemLabel.toLowerCase()}</button>
       </fieldset>}
       <div className="clinical-actions">
         <button type="submit" className="primary-button" disabled={saving}>
-          {saving ? "Saving…" : orders.length ? "Save and send to pharmacy" : "Save consultation"}
+          {saving ? "Saving…" : orders.length ? "Save order" : "Save consultation"}
         </button>
         {canPrescribe && !orders.length && <button type="submit" value="finish" disabled={saving}>Complete visit</button>}
+        {canPrescribe && !orders.length && <button type="submit" value="admit" disabled={saving}>Request admission</button>}
       </div>
     </form> : !message && <p className="dashboard-section">
       {status === "WAITING" ? "This visit is waiting. Use Next queue from the consultation queue to start the next visit." :
@@ -479,7 +539,7 @@ export function PharmacyPage() {
 export function SettingsPage({ canManageAccounts }) {
   return <>
     <div className="page-heading section-heading">
-      <div><h1>Hospital settings</h1><p>Staff, wards, rooms and service catalog.</p></div>
+      <div><h1>Hospital settings</h1><p>Staff, divisions, departments, wards and rooms.</p></div>
       {canManageAccounts && <Link className="record-link-button" to="/admin/overview#users-heading">View users</Link>}
     </div>
     <HospitalResult path="settings">
