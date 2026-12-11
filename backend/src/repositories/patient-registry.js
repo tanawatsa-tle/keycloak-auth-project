@@ -40,7 +40,7 @@ export function patientRegistry({ query, accountTransaction }) {
         const { rows: [active] } = await db.query(`
           SELECT visit_id FROM emr.visits
           WHERE patient_id = $1 AND visit_type = 'OPD'
-            AND status IN ('TRIAGE_WAITING', 'IN_TRIAGE', 'WAITING', 'IN_CONSULTATION', 'PHARMACY')
+            AND status IN ('TRIAGE_WAITING', 'IN_TRIAGE', 'VITALS_WAITING', 'IN_VITALS', 'WAITING', 'IN_CONSULTATION', 'PHARMACY')
           ORDER BY visit_datetime DESC NULLS LAST, visit_id LIMIT 1
         `, [patientId]);
         if (active) return { visitId: active.visit_id, alreadyQueued: true };

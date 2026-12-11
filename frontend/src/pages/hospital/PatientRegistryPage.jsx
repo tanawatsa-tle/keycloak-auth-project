@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { hospital } from "../../services/hospital";
 
 const fields = [
@@ -16,6 +16,11 @@ export default function PatientRegistryPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const editorHeading = useRef(null);
+
+  useEffect(() => {
+    if (editor) editorHeading.current?.focus();
+  }, [editor]);
 
   async function run(work) {
     setBusy(true);
@@ -53,7 +58,9 @@ export default function PatientRegistryPage() {
     return run(async () => {
       const { patient, visitId } = await hospital.savePatient(editor.id, values);
       setEditor(patient);
-      setPatients(null);
+      setPatients((results) => results?.map((result) => result.id === patient.id ? {
+        id: patient.id, firstName: patient.firstName, lastName: patient.lastName,
+      } : result) ?? null);
       setStatus(editor.id ? `Saved HN ${patient.id}.` : `Registered HN ${patient.id} and queued for OPD triage (VN ${visitId}).`);
     });
   }
@@ -83,16 +90,19 @@ export default function PatientRegistryPage() {
         <label>HN, national ID, or name <input name="search" type="search" autoComplete="off" maxLength={200} required /></label>
         <button className="record-link-button" disabled={busy}>Search</button>
       </form>
-      {patients && (patients.length ? <ul>
+      {patients && (patients.length ? <ul className="patient-list" aria-label="Patient search results">
         {patients.map(({ id, firstName, lastName }) => <li key={id}>
-          <button type="button" className="record-link-button" disabled={busy} onClick={() => open(id)}>
-            {id} · {firstName} {lastName}
+          <div><strong>{firstName} {lastName}</strong><p>HN {id}</p></div>
+          <button type="button" className="record-link-button" disabled={busy}
+            aria-label={`View details for ${firstName} ${lastName}, HN ${id}`}
+            onClick={() => open(id)}>
+            View details
           </button>
         </li>)}
       </ul> : <p>No patients found.</p>)}
     </section>
     {editor && <section className="dashboard-section">
-      <h2>{editor.id ? `Patient details · HN ${editor.id}` : "Register patient"}</h2>
+      <h2 ref={editorHeading} tabIndex={-1}>{editor.id ? `Patient details · HN ${editor.id}` : "Register patient"}</h2>
       <form key={editor.id ?? "new"} className="profile-form" onSubmit={save}>
         {fields.map(({ label, ...field }) => <label key={field.name}>
           {label}
