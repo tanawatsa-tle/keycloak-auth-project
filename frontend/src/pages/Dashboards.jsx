@@ -140,7 +140,7 @@ export function PatientPage() {
   return <HealthRecords />;
 }
 
-const hospitalStaffTypes = ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST", "PN", "NA", "WARD_CLERK", "REGISTRAR", "RECEPTIONIST", "CASHIER", "HR"];
+const hospitalStaffTypes = ["ADMIN", "DOCTOR", "NURSE", "PHARMACIST", "REGISTRAR", "RECEPTIONIST", "CASHIER", "HR"];
 
 export function AdminPage({ currentUserId }) {
   const summary = useRequest(keycloak.getSummary);

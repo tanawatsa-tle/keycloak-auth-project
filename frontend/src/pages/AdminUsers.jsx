@@ -3,7 +3,7 @@ import keycloak from "../services/keycloak";
 import Pagination from "../components/Pagination";
 import AdminUserEditor from "./AdminUserEditor";
 
-const staffTypes = ["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "WARD_CLERK", "REGISTRAR", "RECEPTIONIST", "CASHIER", "HR"];
+const staffTypes = ["DOCTOR", "NURSE", "PHARMACIST", "REGISTRAR", "RECEPTIONIST", "CASHIER", "HR"];
 
 function AdminUsers({ currentUserId }) {
   const [page, setPage] = useState({ users: [], departments: [], pageSize: 20, total: 0 });

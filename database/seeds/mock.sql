@@ -25,7 +25,7 @@ INSERT INTO emr.patients (patient_id,first_name_th,last_name_th,dob,gender)
 VALUES ('HN-MOCK-WALKIN','ผู้ป่วย','จำลองวอล์กอิน','1980-01-01','OTHER');
 INSERT INTO hr.ward_staff_assignments (staff_id,ward_id,assignment_type,start_date)
 SELECT staff_id,1+staff_id%3,CASE WHEN staff_id%4=0 THEN 'FLOAT' ELSE 'PRIMARY' END,CURRENT_DATE-30
-FROM hr.staff WHERE staff_type IN ('DOCTOR','NURSE','PN','NA','WARD_CLERK');
+FROM hr.staff WHERE staff_type IN ('DOCTOR','NURSE');
 
 INSERT INTO emr.visits (visit_id,patient_id,visit_type,dept_id,doctor_staff_id,visit_datetime,chief_complaint,status)
 SELECT 'VN-MOCK-'||ordinal,patient_id,CASE WHEN ordinal BETWEEN 41 AND 46 THEN 'ER' ELSE (ARRAY['OPD','OPD','TELEMED','REFILL'])[1+ordinal%4] END,

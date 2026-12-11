@@ -1,11 +1,11 @@
 export const staffPages = {
   patients: ["REGISTRAR", "RECEPTIONIST"],
-  registration: ["WARD_CLERK", "REGISTRAR", "RECEPTIONIST", "NURSE"],
+  registration: ["REGISTRAR", "RECEPTIONIST", "NURSE"],
   triage: ["NURSE"],
   consultation: ["DOCTOR", "NURSE"],
-  dashboard: ["NURSE", "PN", "NA", "WARD_CLERK", "DOCTOR"],
+  dashboard: ["NURSE", "DOCTOR"],
   mar: ["NURSE", "DOCTOR", "PHARMACIST"],
   pharmacy: ["PHARMACIST"],
   settings: ["HR"],
 };
-export const wardStaff = ["NURSE", "PN", "NA", "WARD_CLERK"];
+export const wardStaff = ["NURSE"];

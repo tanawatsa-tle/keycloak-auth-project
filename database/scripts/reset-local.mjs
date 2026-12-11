@@ -11,9 +11,9 @@ const base = "http://localhost:8080";
 const adminPath = "/admin/realms/" + realm;
 const apply = process.argv.includes("--apply");
 const types = [
-  ["ADMIN","ROLE_ADMIN",2], ["DOCTOR","ROLE_DOCTOR",8], ["NURSE","ROLE_NURSE",12],
-  ["PHARMACIST","ROLE_PHARMACIST",4], ["PN","ROLE_PN",5], ["NA","ROLE_NA",4],
-  ["DOCTOR","ROLE_DOCTOR",2], ["WARD_CLERK","ROLE_WARD_CLERK",3], [null,"ROLE_PATIENT",60],
+  ["ADMIN","ROLE_ADMIN",2,1], ["DOCTOR","ROLE_DOCTOR",8,3], ["NURSE","ROLE_NURSE",12,11],
+  ["PHARMACIST","ROLE_PHARMACIST",4,23], ["DOCTOR","ROLE_DOCTOR",2,36],
+  [null,"ROLE_PATIENT",60,41],
 ];
 const claimTypes = { staff_id: "int", dept_id: "int", patient_id: "String" };
 
@@ -146,9 +146,9 @@ function saveCredentials() {
 }
 console.log("Credentials file: " + credentialsPath);
 try {
-  for (const [staffType, role, count] of types) {
+  for (const [staffType, role, count, firstOrdinal] of types) {
     for (let index = 1; index <= count; index++) {
-      const ordinal = accounts.length + 1;
+      const ordinal = firstOrdinal + index - 1;
       const username = "mock." + role.slice(5).toLowerCase() + "." + String(ordinal).padStart(2,"0") + "." + batch;
       const password = randomBytes(18).toString("base64url") + "!Aa7";
       const isStaff = staffType !== null && staffType !== "ADMIN";
@@ -196,7 +196,7 @@ ${mock}
 ${patient043}
 DO $check$
 BEGIN
- IF (SELECT count(*) FROM hr.staff JOIN mock_accounts ON keycloak_user_id=user_id WHERE hr.staff.staff_id=mock_accounts.staff_id) <> 38
+ IF (SELECT count(*) FROM hr.staff JOIN mock_accounts ON keycloak_user_id=user_id WHERE hr.staff.staff_id=mock_accounts.staff_id) <> 26
  OR (SELECT count(*) FROM emr.patients JOIN mock_accounts ON keycloak_user_id=user_id WHERE emr.patients.patient_id=mock_accounts.patient_id) <> 60
  THEN RAISE EXCEPTION 'Identity link verification failed'; END IF;
 END
@@ -232,7 +232,7 @@ if (existsSync(auditFile)) {
 
 const remainingUsers = await humanUsers();
 const expected = new Set(accounts.map(({id}) => id));
-if (remainingUsers.length !== 100 || remainingUsers.some(({id}) => !expected.has(id)) || (await list("/groups")).length) {
+if (remainingUsers.length !== accounts.length || remainingUsers.some(({id}) => !expected.has(id)) || (await list("/groups")).length) {
   throw new Error("Keycloak final user/group verification failed");
 }
 const effective = {};
