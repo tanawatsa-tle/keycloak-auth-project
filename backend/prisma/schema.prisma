@@ -4,6 +4,15 @@ datasource db {
   schemas  = ["emr", "facility", "hr", "master", "orders"]
 }
 
+model opd_event_outbox {
+  sequence      BigInt   @id @default(autoincrement())
+  event_id      String   @unique @db.Uuid
+  department_id Int
+  occurred_at   DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("emr")
+}
+
 model admission_care_team {
   id           Int        @id @default(autoincrement())
   admission_id String     @db.VarChar(20)
@@ -85,6 +94,15 @@ model clinical_notes {
   @@schema("emr")
 }
 
+model patient_event_outbox {
+  sequence    BigInt   @id @default(autoincrement())
+  event_id    String   @unique @db.Uuid
+  patient_id  String   @db.VarChar(20)
+  occurred_at DateTime @default(now()) @db.Timestamptz(6)
+
+  @@schema("emr")
+}
+
 model patients {
   patient_id       String       @id @db.VarChar(20)
   keycloak_user_id String?      @unique @db.Uuid
@@ -106,6 +124,8 @@ model patients {
   phone_number     String?      @db.VarChar(20)
   created_at       DateTime?    @default(now()) @db.Timestamp(6)
   is_active        Boolean      @default(true)
+  registration_dept_id Int?
+  registration_department departments? @relation(fields: [registration_dept_id], references: [dept_id], onDelete: NoAction, onUpdate: NoAction)
   admissions       admissions[]
   visits           visits[]
 
@@ -221,6 +241,7 @@ model departments {
   visits    visits[]
   wards     wards[]
   staff     staff[]
+  registered_patients patients[]
 
   @@schema("hr")
 }

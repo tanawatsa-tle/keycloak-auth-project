@@ -88,7 +88,16 @@ const vitals = { type: "object", properties: Object.fromEntries(
       .map((field) => [field, { type: "number" }]),
   ) };
 
+const patientFields = {
+  firstName: string, lastName: string, dateOfBirth: { ...string, format: "date" },
+  gender: string, phone: string, nationalId: string,
+};
+const requiredPatientFields = ["firstName", "lastName", "dateOfBirth", "gender"];
+
 const documentation = {
+  "POST /api/hospital/patients": { status: 201, body: patientFields, required: requiredPatientFields },
+  "PUT /api/hospital/patients/:id": { body: patientFields, required: requiredPatientFields },
+  "POST /api/hospital/patients/search": { body: { search: { ...string, maxLength: 200 } }, required: ["search"] },
   "GET /api/admin/audit": { query: {
     first: offset, search: { ...string, maxLength: 200 },
     filter: { ...string, enum: ["all", "user", "login", "view", "admin"] },

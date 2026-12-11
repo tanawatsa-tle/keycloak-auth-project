@@ -7,7 +7,8 @@ export function accessController({ staffFor }, requireAuth) {
   routes.get("/access", async (req, res) => {
     const user = req.session.user;
     const staff = await staffFor(user);
-    const pages = Object.keys(staffPages).filter((page) => staffPages[page].includes(staff?.staff_type));
+    const pages = Object.keys(staffPages).filter((page) =>
+      staffPages[page].includes(staff?.staff_type) && (page !== "patients" || staff.dept_id));
     if (staffPages.consultation.includes(staff?.staff_type)) pages.push("history");
     if (user.isAdmin && !pages.includes("settings")) pages.push("settings");
     if (user.realmRoles?.includes("patient")) pages.push("health");

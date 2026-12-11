@@ -1,6 +1,14 @@
 import { request } from "./api-client";
 
 export const hospital = {
+  savePatient(id, patient) {
+    return request(id ? `/api/hospital/patients/${encodeURIComponent(id)}` : "/api/hospital/patients", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patient),
+    });
+  },
+
   getHospitalAccess() {
     return request("/api/hospital/access");
   },

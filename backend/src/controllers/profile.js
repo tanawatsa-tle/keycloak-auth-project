@@ -3,14 +3,8 @@ import { defineController } from "../http/controller.js";
 export function profileController({ requireAuth, userForResponse, readAccessTokenClaims, profileOidcConfig, keycloakUsers, saveSession }) {
   const profile = defineController("Profile");
 
-  profile.get("/api/me", (req, res) => {
-    if (!req.session.user) {
-      return res.status(401).json({
-        authenticated: false,
-        message: "Not logged in",
-      });
-    }
-
+  profile.get("/api/me", requireAuth, (req, res) => {
+    res.set("Cache-Control", "no-store");
     res.json({
       authenticated: true,
       user: userForResponse(req.session.user),
@@ -24,9 +18,6 @@ export function profileController({ requireAuth, userForResponse, readAccessToke
       return res.status(409).json({ message: "Sign out and sign in again to view your access token." });
     }
     const claims = readAccessTokenClaims(accessToken);
-    if (claims.exp && claims.exp * 1000 <= Date.now()) {
-      return res.status(409).json({ message: "Your access token expired. Sign in again for a fresh token." });
-    }
     res.json({ accessToken, claims: Object.keys(claims).length ? claims : null });
   });
 

@@ -3,6 +3,7 @@ import { createApp } from "./app.js";
 import session from "express-session";
 import dotenv from "dotenv";
 import * as oidc from "openid-client";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 import { externalPatientsController } from "./controllers/his.js";
 import { hospitalStore } from "./repositories/hospital.js";
 import { healthController } from "./controllers/health.js";
@@ -17,6 +18,7 @@ import { clinicalController } from "./controllers/hospital/clinical.js";
 import { wardController } from "./controllers/hospital/ward.js";
 import { pharmacyController } from "./controllers/hospital/pharmacy.js";
 import { settingsController } from "./controllers/hospital/settings.js";
+import { patientRegistryController } from "./controllers/hospital/patient-registry.js";
 import { patientController } from "./controllers/hospital/patient.js";
 
 dotenv.config();
@@ -39,6 +41,7 @@ const FRONTEND_URL =
 // OpenID Connect configuration
 let oidcConfig;
 let profileOidcConfig;
+let accessTokenKeys;
 
 // Check required environment variables
 const requiredEnv = [
@@ -91,14 +94,21 @@ function readAccessTokenClaims(accessToken) {
   }
 }
 
-function applyTokens(session, tokens, claims = {}) {
-  const access = readAccessTokenClaims(tokens.access_token);
+async function applyTokens(session, tokens, claims = {}) {
+  const { payload: access } = await jwtVerify(tokens.access_token, accessTokenKeys, {
+    issuer: oidcConfig.serverMetadata().issuer,
+    algorithms: ["RS256"],
+    requiredClaims: ["exp", "sub"],
+  });
+  if (access.typ !== "Bearer" || access.azp !== CLIENT_ID) {
+    throw new Error("Invalid portal access token");
+  }
   const id = claims.sub ?? access.sub;
   if (!id || (access.sub && access.sub !== id) || (session.user && session.user.id !== id)) {
     throw new Error("Token subject mismatch");
   }
   const claim = (key) => claims[key] ?? access[key];
-  const realmRoles = [...new Set([claims, access].flatMap((token) => token.realm_access?.roles ?? [])
+  const realmRoles = [...new Set((access.realm_access?.roles ?? [])
     .filter((role) => typeof role === "string"))];
   const portalRoles = realmRoles.map(normalizeRole);
   const staffId = Number(claim("staff_id"));
@@ -119,6 +129,7 @@ function applyTokens(session, tokens, claims = {}) {
   };
   session.idToken = tokens.id_token ?? session.idToken;
   session.accessToken = tokens.access_token;
+  session.accessTokenExpiresAt = access.exp * 1000;
   session.refreshToken = tokens.refresh_token ?? session.refreshToken;
 }
 
@@ -131,7 +142,7 @@ function keycloakLogoutUrl(idToken) {
 
 // Helper: Require authentication
 function requireAuth(req, res, next) {
-  if (!req.session.user) {
+  if (!req.session.user || !(req.session.accessTokenExpiresAt > Date.now())) {
     return res.status(401).json({
       authenticated: false,
       message: "Please login first",
@@ -271,6 +282,7 @@ async function startServer() {
         }
     );
 
+    accessTokenKeys = createRemoteJWKSet(new URL(oidcConfig.serverMetadata().jwks_uri), { timeoutDuration: 5000 });
     console.log("Successfully connected to Keycloak!");
 
     if (PROFILE_CLIENT_ID && PROFILE_CLIENT_SECRET) {
@@ -298,7 +310,7 @@ async function startServer() {
         keycloakUsers, effectiveRealmRoles, normalizeRole, sessionStore,
       }),
       ...[accessController, opdQueueController, triageController, clinicalController, wardController,
-        pharmacyController, settingsController, patientController].map((factory) => factory(hospital, requireAuth)),
+        pharmacyController, settingsController, patientController, patientRegistryController].map((factory) => factory(hospital, requireAuth)),
       his,
     ];
     const app = await createApp({ controllers, frontendUrl: FRONTEND_URL, sessionMiddleware });

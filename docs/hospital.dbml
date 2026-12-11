@@ -1,0 +1,302 @@
+// Proposed ERD based on Prisma. Notes and diagnoses reach admissions through visits.
+
+Table emr.opd_event_outbox {
+  sequence bigint [pk, increment]
+  event_id uuid [not null, unique]
+  department_id integer [not null]
+  occurred_at timestamptz(6) [not null, default: `now()`]
+}
+
+Table emr.admission_care_team {
+  id integer [pk, increment]
+  admission_id varchar(20) [not null]
+  staff_id integer [not null]
+  care_role varchar(30) [not null]
+  assigned_at timestamp(6) [default: `now()`]
+  is_active boolean [default: true]
+}
+
+Table emr.admissions {
+  admission_id varchar(20) [pk]
+  visit_id varchar(20) [not null, unique]
+  patient_id varchar(20) [not null]
+  admit_datetime timestamp(6) [default: `now()`]
+  discharge_datetime timestamp(6)
+  status varchar(20) [default: 'ADMITTED']
+
+  indexes {
+    (patient_id) [name: "idx_admissions_patient"]
+  }
+}
+
+Table emr.bed_shift_assignments {
+  id integer [pk, increment]
+  shift_date date [not null]
+  shift_type varchar(20) [not null]
+  bed_id integer [not null]
+  admission_id varchar(20) [not null]
+  nurse_staff_id integer [not null]
+}
+
+Table emr.bed_transfers {
+  transfer_id integer [pk, increment]
+  admission_id varchar(20) [not null]
+  bed_id integer [not null]
+  check_in_time timestamp(6) [default: `now()`]
+  check_out_time timestamp(6)
+  recorded_by_staff_id integer
+}
+
+Table emr.clinical_notes {
+  note_id integer [pk, increment]
+  visit_id varchar(20) [not null]
+  recorded_by_staff_id integer [not null]
+  note_type varchar(30) [not null]
+  subjective text
+  objective text
+  assessment text
+  plan text
+  recorded_datetime timestamp(6) [default: `now()`]
+}
+
+Table emr.patients {
+  patient_id varchar(20) [pk]
+  keycloak_user_id uuid [unique]
+  national_id varchar(13) [unique]
+  passport_no varchar(20)
+  title_th varchar(30)
+  first_name_th varchar(100) [not null]
+  middle_name_th varchar(100)
+  last_name_th varchar(100) [not null]
+  title_en varchar(20)
+  first_name_en varchar(100)
+  middle_name_en varchar(100)
+  last_name_en varchar(100)
+  dob date [not null]
+  gender varchar(10) [not null]
+  blood_type varchar(5)
+  rh_factor varchar(10)
+  allergies text
+  phone_number varchar(20)
+  created_at timestamp(6) [default: `now()`]
+  is_active boolean [not null, default: true]
+
+  indexes {
+    (first_name_en, last_name_en) [name: "idx_patients_name_en"]
+    (first_name_th, last_name_th) [name: "idx_patients_name_th"]
+  }
+}
+
+Table emr.visit_diagnoses {
+  diag_id integer [pk, increment]
+  visit_id varchar(20) [not null]
+  icd10_code varchar(10) [not null]
+  diag_type varchar(20) [default: 'PRIMARY']
+  diagnosed_by_staff_id integer [not null]
+  diagnosed_datetime timestamp(6) [default: `now()`]
+}
+
+Table emr.visits {
+  visit_id varchar(20) [pk]
+  patient_id varchar(20) [not null]
+  visit_type varchar(20) [not null]
+  dept_id integer
+  doctor_staff_id integer
+  triage_nurse_staff_id integer
+  visit_datetime timestamp(6) [default: `now()`]
+  chief_complaint text
+  status varchar(20) [default: 'WAITING']
+
+  indexes {
+    (patient_id) [name: "idx_visits_patient"]
+  }
+}
+
+Table emr.vital_signs {
+  vital_id integer [pk, increment]
+  visit_id varchar(20) [not null]
+  admission_id varchar(20)
+  recorded_by_staff_id integer [not null]
+  temperature decimal(4,1)
+  blood_pressure_sys integer
+  blood_pressure_dia integer
+  pulse_rate integer
+  respiratory_rate integer
+  spo2 smallint
+  weight decimal(5,2)
+  height decimal(5,2)
+  pain_score smallint
+  pain_assessment_tool varchar(20) [default: 'NRS']
+  recorded_datetime timestamp(6) [default: `now()`]
+}
+
+Table facility.beds {
+  bed_id integer [pk, increment]
+  room_id integer [not null]
+  bed_number varchar(20) [not null]
+  status varchar(20) [default: 'AVAILABLE']
+}
+
+Table facility.rooms {
+  room_id integer [pk, increment]
+  ward_id integer [not null]
+  room_number varchar(20) [not null]
+  room_type varchar(30) [not null]
+  daily_rate decimal(10,2) [not null, default: 0.00]
+}
+
+Table facility.wards {
+  ward_id integer [pk, increment]
+  dept_id integer
+  ward_name varchar(100) [not null]
+  ward_type varchar(20) [not null]
+}
+
+Table hr.departments {
+  dept_id integer [pk, increment]
+  dept_name varchar(100) [not null]
+}
+
+Table hr.staff {
+  staff_id integer [pk, increment]
+  keycloak_user_id uuid [unique]
+  dept_id integer
+  title_th varchar(30)
+  first_name_th varchar(100) [not null]
+  middle_name_th varchar(100)
+  last_name_th varchar(100) [not null]
+  title_en varchar(20)
+  first_name_en varchar(100)
+  middle_name_en varchar(100)
+  last_name_en varchar(100)
+  staff_type varchar(30) [not null]
+  license_no varchar(50)
+  phone_number varchar(20)
+  is_active boolean [default: true]
+  created_at timestamp(6) [default: `now()`]
+}
+
+Table hr.ward_staff_assignments {
+  assignment_id integer [pk, increment]
+  staff_id integer [not null]
+  ward_id integer [not null]
+  assignment_type varchar(20) [default: 'PRIMARY']
+  start_date date [not null]
+  end_date date
+}
+
+Table master.catalog {
+  item_id varchar(20) [pk]
+  item_type varchar(20) [not null]
+  item_name varchar(200) [not null]
+  unit varchar(30)
+  unit_price decimal(10,2) [not null, default: 0.00]
+}
+
+Table master.icd10 {
+  code varchar(10) [pk]
+  description_en text [not null]
+  description_th text
+}
+
+Table orders.clinical_orders {
+  order_id integer [pk, increment]
+  visit_id varchar(20) [not null]
+  admission_id varchar(20)
+  ward_id integer
+  ordered_by_staff_id integer [not null]
+  acknowledged_by_staff_id integer
+  order_datetime timestamp(6) [default: `now()`]
+  status varchar(20) [default: 'PENDING']
+
+  indexes {
+    (admission_id) [name: "idx_clinical_orders_admission"]
+    (visit_id) [name: "idx_clinical_orders_visit"]
+  }
+}
+
+Table orders.medication_administrations {
+  mar_id integer [pk, increment]
+  order_item_id integer [not null]
+  admission_id varchar(20) [not null]
+  administered_by_staff_id integer [not null]
+  co_signed_by_staff_id integer
+  scheduled_time timestamp(6) [not null]
+  actual_given_time timestamp(6)
+  status varchar(20) [default: 'SCHEDULED']
+}
+
+Table orders.order_items {
+  item_id integer [pk, increment]
+  order_id integer [not null]
+  service_item_id varchar(20) [not null]
+  quantity decimal(10,2) [not null]
+  dosage_instruction text
+  frequency varchar(30)
+  result_summary text
+}
+
+Table orders.pharmacy_dispenses {
+  dispense_id integer [pk, increment]
+  order_id integer [not null]
+  dispensed_by_staff_id integer [not null]
+  received_by_staff_id integer
+  dispense_datetime timestamp(6) [default: `now()`]
+}
+
+// Separate SQLite audit database, grouped under a virtual schema for the diagram.
+Table sqlite_audit.patient_views {
+  id integer [pk]
+  time integer [not null]
+  doctor_id text [not null]
+  doctor_login text
+  patient_id text [not null]
+  patient_account_id text
+
+  indexes {
+    (time, id) [name: 'patient_views_time']
+  }
+}
+
+Ref: emr.admission_care_team.admission_id > emr.admissions.admission_id [delete: no action, update: no action]
+Ref: emr.admission_care_team.staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: emr.admissions.patient_id > emr.patients.patient_id [delete: no action, update: no action]
+Ref: emr.visits.visit_id - emr.admissions.visit_id [delete: no action, update: no action]
+Ref: emr.bed_shift_assignments.admission_id > emr.admissions.admission_id [delete: no action, update: no action]
+Ref: emr.bed_shift_assignments.bed_id > facility.beds.bed_id [delete: no action, update: no action]
+Ref: emr.bed_shift_assignments.nurse_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: emr.bed_transfers.admission_id > emr.admissions.admission_id [delete: no action, update: no action]
+Ref: emr.bed_transfers.bed_id > facility.beds.bed_id [delete: no action, update: no action]
+Ref: emr.bed_transfers.recorded_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: emr.clinical_notes.recorded_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: emr.clinical_notes.visit_id > emr.visits.visit_id [delete: no action, update: no action]
+Ref: emr.visit_diagnoses.diagnosed_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: emr.visit_diagnoses.icd10_code > master.icd10.code [delete: no action, update: no action]
+Ref: emr.visit_diagnoses.visit_id > emr.visits.visit_id [delete: no action, update: no action]
+Ref: emr.visits.dept_id > hr.departments.dept_id [delete: no action, update: no action]
+Ref: emr.visits.doctor_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: emr.visits.triage_nurse_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: emr.visits.patient_id > emr.patients.patient_id [delete: no action, update: no action]
+Ref: emr.vital_signs.admission_id > emr.admissions.admission_id [delete: no action, update: no action]
+Ref: emr.vital_signs.recorded_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: emr.vital_signs.visit_id > emr.visits.visit_id [delete: no action, update: no action]
+Ref: facility.beds.room_id > facility.rooms.room_id [delete: no action, update: no action]
+Ref: facility.rooms.ward_id > facility.wards.ward_id [delete: no action, update: no action]
+Ref: facility.wards.dept_id > hr.departments.dept_id [delete: no action, update: no action]
+Ref: hr.staff.dept_id > hr.departments.dept_id [delete: no action, update: no action]
+Ref: hr.ward_staff_assignments.ward_id > facility.wards.ward_id [delete: no action, update: no action]
+Ref: hr.ward_staff_assignments.staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: orders.clinical_orders.acknowledged_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: orders.clinical_orders.admission_id > emr.admissions.admission_id [delete: no action, update: no action]
+Ref: orders.clinical_orders.ordered_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: orders.clinical_orders.visit_id > emr.visits.visit_id [delete: no action, update: no action]
+Ref: orders.clinical_orders.ward_id > facility.wards.ward_id [delete: no action, update: no action]
+Ref: orders.medication_administrations.administered_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: orders.medication_administrations.admission_id > emr.admissions.admission_id [delete: no action, update: no action]
+Ref: orders.medication_administrations.co_signed_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: orders.medication_administrations.order_item_id > orders.order_items.item_id [delete: no action, update: no action]
+Ref: orders.order_items.order_id > orders.clinical_orders.order_id [delete: cascade, update: no action]
+Ref: orders.order_items.service_item_id > master.catalog.item_id [delete: no action, update: no action]
+Ref: orders.pharmacy_dispenses.dispensed_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]
+Ref: orders.pharmacy_dispenses.order_id > orders.clinical_orders.order_id [delete: no action, update: no action]
+Ref: orders.pharmacy_dispenses.received_by_staff_id > hr.staff.staff_id [delete: no action, update: no action]

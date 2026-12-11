@@ -5,6 +5,7 @@ import { hospital } from "../services/hospital";
 import { Dashboard, PersonalInformation, PatientPage, AdminPage, AuditPage } from "../pages/Dashboards";
 import { PharmacyPage, RegistrationPage, SettingsPage, WardPage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
 
+import PatientRegistryPage from "../pages/hospital/PatientRegistryPage";
 import NurseTriagePage from "../pages/hospital/NurseTriagePage";
 
 function AppRoutes() {
@@ -38,6 +39,7 @@ function AppRoutes() {
   const pages = access?.pages ?? [];
   const links = [
     [pages.includes("triage"), "/nurse-triage", "Nurse triage"],
+    [pages.includes("patients"), "/patients", "Patient registry"],
     [pages.includes("registration"), "/opd-registration", "OPD registration"],
     [pages.includes("consultation"), "/doctor-consultation", "Consult"],
     [pages.includes("history"), "/patient-care-history", "Patient care history"],
@@ -69,6 +71,7 @@ function AppRoutes() {
             <Route path="/patient-care-history" element={<PatientHistoryPage />} />
             <Route path="/patient-care-history/:patientId" element={<PatientHistoryPage />} />
           </>}
+          {pages.includes("patients") && <Route path="/patients" element={<PatientRegistryPage />} />}
           {pages.includes("registration") && <Route path="/opd-registration" element={<RegistrationPage />} />}
           {pages.includes("dashboard") && <>
             <Route path="/wards/dashboard" element={<WardPage key="dashboard" page="dashboard" />} />

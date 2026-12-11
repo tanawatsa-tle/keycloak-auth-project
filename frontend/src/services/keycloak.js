@@ -1,4 +1,4 @@
-import { BACKEND_URL, request } from "./api-client";
+import { BACKEND_URL, request, sessionFetch } from "./api-client";
 
 const keycloak = {
   // Redirect user to Keycloak login through backend
@@ -25,10 +25,7 @@ const keycloak = {
 
   // Get currently logged-in user
   async getUser() {
-    const response = await fetch(`${BACKEND_URL}/api/me`, {
-      method: "GET",
-      credentials: "include",
-    });
+    const response = await sessionFetch("/api/me");
 
     if (response.status === 401) {
       return null;
@@ -44,9 +41,8 @@ const keycloak = {
   },
 
   async saveProfile(profile) {
-    const response = await fetch(`${BACKEND_URL}/api/me/profile`, {
+    const response = await sessionFetch("/api/me/profile", {
       method: "PUT",
-      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(profile),
     });

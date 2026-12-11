@@ -4,6 +4,8 @@
 
 ## โครงสร้างโปรเจกต์
 
+ทดลองสร้าง topic ส่งข้อความ และอ่านกลับด้วย KafkaJS ได้ตาม [คู่มือ Kafka ทีละขั้น](docs/kafka.md)
+
 | ตำแหน่ง | หน้าที่ |
 | --- | --- |
 | [frontend/src](frontend/src) | หน้าจอใน `pages/`, ส่วนใช้ซ้ำใน `components/`, การโหลดข้อมูลใน `hooks/`, API client ใน `services/` และ CSS ใน `styles/` |
@@ -27,11 +29,17 @@ flowchart LR
     Google["Google Identity Provider"]
     Microsoft["Microsoft Entra ID"]
     Data["Keycloak Docker volume"]
-    PG["PostgreSQL<br/>Hospital data"]
+    PG["PostgreSQL<br/>Hospital data + outbox"]
+    Worker["Kafka outbox worker"]
+    Kafka["Apache Kafka"]
+    KafkaUI["Kafka UI"]
 
     Web -->|"JSON API + session cookie"| API
     API -->|"Read and write session"| Store
     API -->|"SQL via pg"| PG
+    Worker -->|"Read and acknowledge outbox"| PG
+    Worker -->|"PATIENT_CREATED"| Kafka
+    KafkaUI -->|"Inspect topics and messages"| Kafka
     API -->|"OIDC discovery and code exchange"| KC
     API -->|"Service account token and Admin REST API"| KC
     Web -.->|"Browser redirects for login, registration and logout"| KC
@@ -78,7 +86,7 @@ flowchart TD
     Return --> Login
 ```
 
-- **Role ที่แสดง** มาจาก Realm Roles และ Client Roles ที่อยู่ใน ID token หรือ Access token ระบบรวมชื่อและตัดชื่อซ้ำ ส่วน `userForResponse()` กรอง Role ระบบหกตัวก่อนส่งให้ frontend
+- **Role ที่แสดง** มาจาก Realm Roles ใน Access Token ที่ผ่านการตรวจแล้ว Backend ตรวจลายเซ็น RS256 ด้วย JWKS ของ Keycloak ตรวจ issuer, client, subject และเวลาหมดอายุ ส่วน `userForResponse()` กรอง Role ระบบหกตัวก่อนส่งให้ frontend
 - **สิทธิ์ Admin** มาจาก Realm Role ชื่อ `admin` ใน `realm_access.roles` ตอนล็อกอิน Backend เก็บผลเป็น `isAdmin` และใช้ `requireAdmin` ตรวจทุก API จัดการผู้ใช้ การเปลี่ยน Role มีผลต่อเซสชันใหม่เมื่อเข้าสู่ระบบอีกครั้ง
 - **Service account** เป็นตัวตนที่ backend ใช้เรียก Admin REST API สิทธิ์ `realm-management/manage-users` อยู่บน service account ของ client สำหรับจัดการผู้ใช้ แอปเลือกบัญชีของเจ้าของโปรไฟล์จาก `session.user.id`
 
@@ -102,6 +110,10 @@ flowchart TD
 | `PUT /api/admin/users/:id/password` | Realm Role `admin` | ตั้งรหัสผ่านชั่วคราว |
 | `PUT /api/admin/users/:id/status` | Realm Role `admin` | ระงับหรือเปิดใช้งานบัญชี |
 | `DELETE /api/admin/users/:id` | Realm Role `admin` | ลบบัญชีที่ยังไม่ผูกกับทะเบียนบุคลากรหรือผู้ป่วย โดยแอดมินลบบัญชีตนเองไม่ได้ |
+| `POST /api/hospital/patients` | เจ้าหน้าที่ทะเบียนในแผนก | ลงทะเบียน สร้าง HN และบันทึก outbox |
+| `POST /api/hospital/patients/search` | เจ้าหน้าที่ทะเบียนในแผนก | ค้นหา HN เลขบัตรประชาชน หรือชื่อ |
+| `GET /api/hospital/patients/:id` | เจ้าหน้าที่ทะเบียนในแผนก | ดูรายละเอียดผู้ป่วย |
+| `PUT /api/hospital/patients/:id` | เจ้าหน้าที่ทะเบียนในแผนก | แก้ไขข้อมูลผู้ป่วยและตรวจข้อมูลซ้ำ |
 | `GET /api/hospital/access` | มีเซสชันแอป | คืนหน้าที่เข้าได้ ประเภทบุคลากร และชื่อแผนก |
 | `GET /api/hospital/triage` | พยาบาล | ดูจำนวนคนรอ เคสที่ตนรับอยู่ และรายการแผนก |
 | `POST /api/hospital/triage/next` | พยาบาล | เรียกผู้ป่วยรายถัดไปเมื่อพยาบาลยังไม่มีเคสคัดกรอง |
@@ -111,10 +123,10 @@ flowchart TD
 
 ## เริ่มระบบ local
 
-ใช้ Docker Compose และ Node.js รุ่นที่ Vite รองรับ เช่น Node.js 24 จาก root ของ repo ให้รัน Keycloak ก่อน
+ใช้ Docker Compose และ Node.js รุ่นที่ Vite รองรับ เช่น Node.js 24 จาก root ของ repo ให้เปิด PostgreSQL, Keycloak, Kafka และ Kafka UI
 
 ```sh
-docker compose up -d keycloak postgres
+docker compose up -d --wait postgres keycloak kafka kafka-ui
 ```
 
 เปิด Keycloak Admin Console ที่ `http://localhost:8080/admin/` แล้วเลือก realm `my-hospital` หากเป็น Docker volume ใหม่ ให้สร้าง realm และ client ตามหัวข้อถัดไป ตั้งค่า `backend/.env` ด้วยค่า secret จากเครื่องของตัวเอง
@@ -128,14 +140,23 @@ BACKEND_URL=http://localhost:3001
 FRONTEND_URL=http://localhost:5173
 KEYCLOAK_PROFILE_CLIENT_ID=profile-service
 KEYCLOAK_PROFILE_CLIENT_SECRET=<profile-client-secret>
+HOSPITAL_DATABASE_URL=postgresql://admin:admin123@127.0.0.1:5434/my_database
+KAFKA_BROKERS=127.0.0.1:9092
 ```
 
-สองค่า `KEYCLOAK_PROFILE_CLIENT_*` จำเป็นเมื่อใช้การบันทึกโปรไฟล์และจัดการบัญชี เก็บ secret ใน `backend/.env` ซึ่ง Git ignore อยู่แล้ว รัน backend และ frontend คนละ terminal โดยเริ่มจาก root ของ repo ในแต่ละหน้าต่าง
+สองค่า `KEYCLOAK_PROFILE_CLIENT_*` จำเป็นเมื่อใช้การบันทึกโปรไฟล์และจัดการบัญชี เก็บ secret ใน `backend/.env` ซึ่ง Git ignore อยู่แล้ว คำสั่งด้านล่างใช้กับฐานใหม่หรือฐานที่ตั้ง Prisma baseline แล้ว หากฐานเดิมสร้างตารางด้วย SQL ให้ทำตามหัวข้อ Prisma migrations ก่อน รัน backend และ frontend คนละ terminal โดยเริ่มจาก root ของ repo ในแต่ละหน้าต่าง
 
 ```sh
 cd backend
 npm ci
+npm run db:migrate
 npm run dev
+```
+
+เปิด Terminal อีกหน้าต่างจาก root ของ repo สำหรับ worker ที่ส่ง event ผู้ป่วยไป Kafka
+
+```sh
+npm --prefix backend run kafka:outbox
 ```
 
 ```sh
@@ -157,7 +178,7 @@ Backend ใช้ NestJS บน Express adapter เพื่อรองรั�
 ตั้ง `HOSPITAL_DATABASE_URL` ใน `backend/.env` ให้ชี้ไปยัง PostgreSQL ของโรงพยาบาล Prisma จัดการ schema ทั้งห้า ส่วน backend ใช้คำสั่ง SQL และ transaction ผ่าน `pg` ตามเดิม
 
 - **ฐานใหม่ที่ยังไม่มีตารางโรงพยาบาล** ใช้ `npm run db:migrate` จาก `backend` ด้วยบัญชีที่มีสิทธิ์สร้าง schema และตาราง
-- **ฐานเดิมที่สร้างด้วย `database/hospital.sql`** ตรวจว่าโครงสร้างตรงกับ migration `0_hospital_baseline` ก่อน โดยคอลัมน์ `emr.patients.is_active` จะมีอยู่แล้วก็ได้ จากนั้นใช้ `npm run db:baseline` ครั้งแรกเพื่อบันทึก baseline แล้วรัน `npm run db:migrate` เพื่อใช้ migrations ที่ยังค้าง รวมถึงสถานะบัญชีผู้ป่วยและคิวพยาบาล
+- **ฐานเดิมที่สร้างด้วย `database/hospital.sql`** ตรวจว่าโครงสร้างตรงกับ migration `0_hospital_baseline` ก่อน โดยคอลัมน์ `emr.patients.is_active` จะมีอยู่แล้วก็ได้ จากนั้นใช้ `npm run db:baseline` ครั้งแรกเพื่อบันทึก baseline แล้วรัน `npm run db:migrate` เพื่อใช้ migrations ที่ยังค้าง รวมถึงสถานะบัญชีผู้ป่วย คิวพยาบาล และทะเบียนผู้ป่วยพร้อม Kafka outbox
 - ตรวจสถานะด้วย `npm run db:status` เมื่อต้องการพัฒนา migration ใหม่ ให้แก้ `backend/prisma/schema.prisma` แล้วใช้ `npm run db:migrate:dev -- --name ชื่อการเปลี่ยนแปลง` บนฐานพัฒนา Prisma ใช้ shadow database สำหรับขั้นตอนนี้
 
 หากบัญชีที่ backend ใช้มีสิทธิ์จำกัด ให้กำหนด `HOSPITAL_DATABASE_URL` ของบัญชีที่มีสิทธิ์ DDL ใน shell ที่ใช้รัน migration โดยเฉพาะ
@@ -199,7 +220,7 @@ GRANT SELECT, INSERT, UPDATE ON TABLE public.my_table TO mcp_reader;
 1. เลือก realm ของแอป แล้วเข้า **Clients → Create client** เลือก **OpenID Connect** ตั้ง Client ID เช่น `web-app`
 2. เปิด **Client authentication** และ **Standard flow** แล้วบันทึก แอปใช้ authorization code flow และส่ง PKCE แบบ `S256`
 3. ใน **Settings** เพิ่ม **Valid redirect URIs** เป็น `http://localhost:3001/auth/callback` และ **Valid post logout redirect URIs** เป็น `http://localhost:3001/auth/logout/callback` ใช้ URL จริงของ backend ในแต่ละ environment
-4. ตรวจว่า client ใช้ scopes `profile` และ `email` สำหรับข้อมูลโปรไฟล์ ใน **Login settings → Login theme** เลือก `app-registration`
+4. เปิด Client scope `roles` เป็น Default เพื่อให้ Access Token ส่ง `realm_access.roles` และใช้ Access Token แบบ JWT ลงลายเซ็น RS256 ตรวจว่า client ใช้ scopes `profile` และ `email` สำหรับข้อมูลโปรไฟล์ ใน **Login settings → Login theme** เลือก `app-registration`
 5. หากต้องการสมัครด้วยฟอร์ม เปิด **Realm settings → Login → User registration** จากนั้นคัดลอก Client ID กับ Secret จาก **Credentials** ลง `KEYCLOAK_CLIENT_ID` และ `KEYCLOAK_CLIENT_SECRET` แล้วรีสตาร์ต backend
 
 Backend อ่าน client สำหรับ Login ได้หนึ่งตัวต่อ process จาก environment ถ้าสร้าง client สำหรับอีกแอป ให้แอปนั้นใช้ config ของตัวเอง [คู่มือ OIDC clients ของ Keycloak](https://www.keycloak.org/docs/latest/server_admin/index.html#_oidc_clients)
@@ -218,6 +239,7 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 
 | หน้า | ข้อมูลและขอบเขต |
 | --- | --- |
+| `/patients` | เจ้าหน้าที่ทะเบียนที่มีแผนกลงทะเบียน ค้นหา ดู และแก้ไขข้อมูลผู้ป่วยตามขอบเขตแผนก |
 | `/opd-registration` | เสมียนเวชระเบียนและพยาบาลค้นหาคิว OPD ด้วย HN หรือเลขบัตรประชาชนภายในแผนก |
 | `/nurse-triage` | พยาบาลรับคิวทีละคน กรอก Vital signs และส่งผู้ป่วยไปแผนก |
 | `/doctor-consultation` | ดูคิว OPD ของแผนก แพทย์เรียกคิวและบันทึก SOAP หรือสั่งยาเมื่อเคสอยู่ระหว่างตรวจ |
@@ -233,6 +255,14 @@ Login และ Refresh session ติดต่อ Keycloak เพื่อร�
 1. สร้าง Realm Roles ชื่อ `patient`, `doctor`, `nurse` และ `admin` แล้ว assign ผ่าน **Admin → Users → Edit → Assign role** หรือ **Keycloak → Users → Role mapping** ออกจากระบบแล้วเข้าใหม่หลังเปลี่ยน Role หากบัญชีมีหลาย Role แอปจะเลือกตามลำดับ Admin → Doctor → Nurse → Patient
 2. สำหรับ Audit log ให้เพิ่ม `realm-management/view-events` ให้ service account และ scope mapping ของ profile client จากนั้นเปิด **Realm settings → Events → Admin events settings → Save events** เปิด **User events settings → Save events** ด้วยเพื่อบันทึกเหตุการณ์ผู้ใช้ เช่น LOGIN, LOGIN_ERROR และ LOGOUT หน้า Admin → Audit log รวมเหตุการณ์ทั้งสองแบบและกรองประเภทได้ [คู่มือ Keycloak Admin Events](https://www.keycloak.org/docs/26.0.8/server_admin/index.html#_auditing_admin_events)
 3. กำหนดทีมแพทย์ผ่าน `emr.admission_care_team` และวอร์ดพยาบาลผ่าน `hr.ward_staff_assignments`
+
+#### ตั้งค่าทะเบียนผู้ป่วย FR-02
+
+1. สร้าง Realm Roles `ROLE_STAFF` และ `ROLE_RECEPTIONIST` สำหรับเจ้าหน้าที่ทะเบียน หากใช้ประเภทบุคลากรเดิม `REGISTRAR` ให้ใช้ `ROLE_REGISTRAR` สำหรับบัญชีเภสัชกรและแคชเชียร์ใช้ `ROLE_PHARMACIST` และ `ROLE_CASHIER` ตามประเภทบัญชี
+2. สร้างแผนกสำหรับทดสอบใน `hr.departments` บนฐานใหม่ เช่น `INSERT INTO hr.departments (dept_name) VALUES ('OPD Registration') RETURNING dept_id;`
+3. เข้าแอปด้วยบัญชี Realm Role `admin` ไปที่ **Admin → Users** แล้วสร้างเจ้าหน้าที่ประเภท **RECEPTIONIST** พร้อม Department ID ที่ได้จากขั้นก่อน เข้าสู่ระบบด้วยบัญชีนี้และเปิด **Patient registry**
+4. ลงทะเบียนผู้ป่วยสมมติแล้วนำ HN ไปค้นหา เปิดดู และแก้ไข ผู้ป่วยเดิมค้นหาได้เมื่อมี visit ของแผนกนั้น ส่วนผู้ป่วยใหม่จะใช้แผนกที่ลงทะเบียนเป็นขอบเขตเริ่มต้น
+5. เปิด [Kafka UI](http://127.0.0.1:8081) แล้วดู **Topics → hospital.patient.created → Messages** ตั้งค่าการส่งและสิทธิ์ฐานข้อมูลเพิ่มเติมได้จาก [คู่มือ Kafka](docs/kafka.md)
 
 #### คิว OPD จากพยาบาลถึงแพทย์
 

@@ -47,7 +47,7 @@ export function adminController({
   });
 
   const assignableRealmRoles = new Set(["patient", "doctor", "nurse", "admin"]);
-  const staffTypes = new Set(["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "WARD_CLERK", "REGISTRAR", "HR"]);
+  const staffTypes = new Set(["DOCTOR", "NURSE", "PN", "NA", "PHARMACIST", "WARD_CLERK", "REGISTRAR", "RECEPTIONIST", "CASHIER", "HR"]);
 
   const validUserId = (id) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
   const accountError = (message, status = 502) => Object.assign(new Error(message), { status });
@@ -300,8 +300,17 @@ export function adminController({
     await hospital.accountTransaction(async (db) => {
       const { rowCount } = await db.query("SELECT 1 FROM hr.departments WHERE dept_id = $1 FOR KEY SHARE", [departmentId]);
       if (!rowCount) throw accountError("Department not found.", 404);
-      const result = await db.query("UPDATE hr.staff SET dept_id = $2 WHERE keycloak_user_id = $1", [id, departmentId]);
-      if (!result.rowCount) throw accountError("This account is not linked to a staff record.", 409);
+      const { rows: [staff] } = await db.query(
+        "SELECT staff_id, staff_type, dept_id FROM hr.staff WHERE keycloak_user_id = $1 FOR UPDATE", [id],
+      );
+      if (!staff) throw accountError("This account is not linked to a staff record.", 409);
+      if (staff.staff_type === "NURSE" && staff.dept_id !== departmentId) {
+        const { rowCount } = await db.query(
+          "SELECT 1 FROM emr.visits WHERE triage_nurse_staff_id = $1 AND status = 'IN_TRIAGE'", [staff.staff_id],
+        );
+        if (rowCount) throw accountError("Finish the nurse's active triage visit before changing departments.", 409);
+      }
+      await db.query("UPDATE hr.staff SET dept_id = $2 WHERE staff_id = $1", [staff.staff_id, departmentId]);
     });
     res.json({ departmentId });
   });

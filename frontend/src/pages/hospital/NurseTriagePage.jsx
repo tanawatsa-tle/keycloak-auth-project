@@ -9,7 +9,7 @@ export default function NurseTriagePage() {
   return <>
     <div className="page-heading">
       <h1>Nurse triage</h1>
-      <p>Call a waiting patient and send them to a department for consultation.</p>
+      <p>Call a waiting patient from your department and send them for consultation.</p>
     </div>
     {result.loading ? <p role="status">Loading triage queue…</p> :
       result.error ? <p className="dashboard-error" role="alert">{result.error}</p> :
@@ -54,7 +54,7 @@ function TriageQueue({ initialQueue }) {
 
   return <>
     <section className="dashboard-section section-heading">
-      <p>{waiting} waiting for triage</p>
+      <p>{waiting} waiting for triage in your department</p>
       <button type="button" disabled={busy} onClick={() => updateQueue()}>Refresh queue</button>
       <button type="button" className="primary-button next-queue-button" disabled={busy || Boolean(active) || waiting === 0}
         onClick={() => updateQueue("triage/next", {})}>Next queue</button>

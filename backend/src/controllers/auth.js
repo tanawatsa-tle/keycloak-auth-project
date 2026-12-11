@@ -117,7 +117,7 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
       return res.redirect(keycloakLogoutUrl(tokens.id_token));
     }
 
-    applyTokens(req.session, tokens, claims);
+    await applyTokens(req.session, tokens, claims);
 
     await saveSession(req);
 
@@ -127,13 +127,13 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
     res.redirect(passwordUserId ? profileUrl : FRONTEND_URL);
   });
 
-  auth.post("/auth/refresh", requireAuth, async (req, res) => {
+  auth.post("/auth/refresh", async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (!req.is("application/json")) return res.sendStatus(415);
-    if (!req.session.refreshToken) return res.status(401).json({ message: "Sign in again." });
+    if (!req.session.user || !req.session.refreshToken) return res.status(401).json({ message: "Sign in again." });
     try {
       const tokens = await oidc.refreshTokenGrant(oidcConfig, req.session.refreshToken);
-      applyTokens(req.session, tokens, tokens.claims());
+      await applyTokens(req.session, tokens, tokens.claims() ?? undefined);
       await saveSession(req);
       res.json({ user: userForResponse(req.session.user) });
     } catch {
