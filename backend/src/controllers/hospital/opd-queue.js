@@ -55,13 +55,17 @@ export function opdQueueController({ query, staffFor, accountTransaction }, requ
     if (!staffPages[page].includes(staff?.staff_type)) {
       return res.status(403).json({ message: "You do not have access to this OPD workspace." });
     }
-    const search = page === "registration" && typeof req.body?.search === "string" ? req.body.search.trim().slice(0, 20) : "";
+    const search = page === "registration" && typeof req.body?.search === "string" ? req.body.search.trim().slice(0, 200) : "";
+    const hn = search.match(/^HN(?:\s*:\s*|\s+)(\S{1,20})$/i)?.[1] ?? search;
+    const globalRegistration = page === "registration" && staffPages.patients.includes(staff.staff_type);
     const rows = await query(`${VISITS}
-      WHERE v.visit_type = 'OPD' AND v.dept_id = $1
-        AND v.status IN ('WAITING', 'IN_CONSULTATION', 'PHARMACY')
-        AND ($2 = '' OR p.patient_id = $2 OR ($3 = 'registration' AND p.national_id = $2))
+      WHERE v.visit_type = 'OPD' AND ($4 OR v.dept_id = $1)
+        AND (v.status IN ('WAITING', 'IN_CONSULTATION', 'PHARMACY')
+             OR ($3 = 'registration' AND v.status IN ('TRIAGE_WAITING', 'IN_TRIAGE')))
+        AND ($2 = '' OR (upper(p.patient_id) = upper($5) OR p.national_id = $2
+             OR strpos(lower(concat_ws(' ', p.first_name_th, p.last_name_th)), lower($2)) > 0))
       ORDER BY v.visit_datetime DESC, v.visit_id
-    `, [staff.dept_id, search, page]);
+    `, [staff.dept_id, search, page, globalRegistration, hn]);
     res.json({ rows, canAdvance: page === "consultation" && staff.staff_type === "DOCTOR" });
   });
 

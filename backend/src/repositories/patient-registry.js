@@ -1,31 +1,51 @@
 import { randomUUID } from "node:crypto";
+import { opdTriageDepartmentId } from "../constants/hospital-access.js";
 
 const fields = `
   p.patient_id AS id, p.first_name_th AS "firstName", p.last_name_th AS "lastName",
   to_char(p.dob, 'YYYY-MM-DD') AS "dateOfBirth", p.gender, p.phone_number AS phone,
   p.national_id AS "nationalId"
 `;
-const scope = `
-  p.is_active IS TRUE AND (p.registration_dept_id = $1 OR EXISTS (
-    SELECT 1 FROM emr.visits v WHERE v.patient_id = p.patient_id AND v.dept_id = $1
-  ))
-`;
+async function createOpdVisit(db, patientId) {
+  const visitId = `V${randomUUID().replaceAll("-", "").slice(0, 19).toUpperCase()}`;
+  await db.query(`
+    INSERT INTO emr.visits (visit_id, patient_id, visit_type, dept_id, status)
+    VALUES ($1, $2, 'OPD', $3, 'TRIAGE_WAITING')
+  `, [visitId, patientId, opdTriageDepartmentId]);
+  return visitId;
+}
 
 export function patientRegistry({ query, accountTransaction }) {
   return {
-    search(departmentId, search) {
+    search(search) {
       const hn = search.match(/^HN(?:\s*:\s*|\s+)(\S{1,20})$/i)?.[1] ?? search;
       return query(`
         SELECT p.patient_id AS id, p.first_name_th AS "firstName", p.last_name_th AS "lastName"
-        FROM emr.patients p WHERE ${scope}
-          AND (upper(p.patient_id) = upper($3) OR p.national_id = $2
-               OR strpos(lower(concat_ws(' ', p.first_name_th, p.last_name_th)), lower($2)) > 0)
+        FROM emr.patients p WHERE p.is_active IS TRUE
+          AND (upper(p.patient_id) = upper($2) OR p.national_id = $1
+               OR strpos(lower(concat_ws(' ', p.first_name_th, p.last_name_th)), lower($1)) > 0)
         ORDER BY p.first_name_th, p.last_name_th, p.patient_id LIMIT 30
-      `, [departmentId, search, hn]);
+      `, [search, hn]);
     },
-    async find(departmentId, id) {
-      const [patient] = await query(`SELECT ${fields} FROM emr.patients p WHERE ${scope} AND p.patient_id = $2`, [departmentId, id]);
+    async find(id) {
+      const [patient] = await query(`SELECT ${fields} FROM emr.patients p WHERE p.is_active IS TRUE AND p.patient_id = $1`, [id]);
       return patient;
+    },
+    queue(patientId) {
+      return accountTransaction(async (db) => {
+        const { rowCount } = await db.query(
+          "SELECT 1 FROM emr.patients WHERE patient_id = $1 AND is_active FOR UPDATE", [patientId],
+        );
+        if (!rowCount) return { status: 404 };
+        const { rows: [active] } = await db.query(`
+          SELECT visit_id FROM emr.visits
+          WHERE patient_id = $1 AND visit_type = 'OPD'
+            AND status IN ('TRIAGE_WAITING', 'IN_TRIAGE', 'WAITING', 'IN_CONSULTATION', 'PHARMACY')
+          ORDER BY visit_datetime DESC NULLS LAST, visit_id LIMIT 1
+        `, [patientId]);
+        if (active) return { visitId: active.visit_id, alreadyQueued: true };
+        return { visitId: await createOpdVisit(db, patientId) };
+      });
     },
     save(departmentId, patient, id = null) {
       return accountTransaction(async (db) => {
@@ -36,8 +56,8 @@ export function patientRegistry({ query, accountTransaction }) {
         await db.query("SELECT pg_advisory_xact_lock(hashtext(lower($1)), hashtext(lower($2) || $3))",
           [firstName, lastName, dateOfBirth]);
         if (id) {
-          const { rowCount } = await db.query(`SELECT 1 FROM emr.patients p WHERE ${scope} AND p.patient_id = $2 FOR UPDATE`,
-            values.slice(0, 2));
+          const { rowCount } = await db.query(`SELECT 1 FROM emr.patients p WHERE p.is_active IS TRUE AND p.patient_id = $1 FOR UPDATE`,
+            [id]);
           if (!rowCount) return { status: 404 };
         }
 
@@ -69,7 +89,8 @@ export function patientRegistry({ query, accountTransaction }) {
         `, [departmentId, patientId, ...values.slice(2)]);
         await db.query("INSERT INTO emr.patient_event_outbox (event_id, patient_id) VALUES ($1, $2)",
           [randomUUID(), patientId]);
-        return { patient: saved };
+        const visitId = await createOpdVisit(db, patientId);
+        return { patient: saved, visitId };
       });
     },
   };

@@ -176,7 +176,7 @@ function OpdQueue({ page }) {
         event.preventDefault();
         setSearch(new FormData(event.currentTarget).get("search").trim());
       }}>
-        <label>Find a patient in the queue<input name="search" type="search" placeholder="HN or national ID" maxLength={20} /></label>
+        <label>Find a patient in the queue<input name="search" type="search" placeholder="HN, national ID, or name" maxLength={200} /></label>
         <button type="submit" className="primary-button">Search</button>
       </form>
     </section>}
@@ -184,7 +184,7 @@ function OpdQueue({ page }) {
       {({ rows, canAdvance }) => <>
         {canAdvance && <NextQueue rows={rows} />}
         <DataTable title="Department queue" rows={rows} columns={visitColumns} filterStatus visitLink={registration ? undefined : (id) => `/doctor-consultation/${encodeURIComponent(id)}`}
-          empty={search ? "No matching visits in this queue." : "No active OPD visits in your department."} />
+          empty={search ? "No matching visits in this queue." : "No active OPD visits in this queue."} />
       </>}
     </HospitalResult>
   </>;
@@ -401,7 +401,7 @@ function HistoryPatients({ patients }) {
 
 export function RegistrationPage() {
   return <>
-    <Heading title="OPD registration">Find patients and review active outpatient visits in your department.</Heading>
+    <Heading title="OPD registration">Find patients and review active outpatient visits.</Heading>
     <OpdQueue page="registration" />
   </>;
 }

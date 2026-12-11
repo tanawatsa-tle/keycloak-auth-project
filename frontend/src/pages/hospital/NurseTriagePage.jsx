@@ -9,7 +9,7 @@ export default function NurseTriagePage() {
   return <>
     <div className="page-heading">
       <h1>Nurse triage</h1>
-      <p>Call a waiting patient from your department and send them for consultation.</p>
+      <p>Screen patients registered for OPD and send them to a department.</p>
     </div>
     {result.loading ? <p role="status">Loading triage queue…</p> :
       result.error ? <p className="dashboard-error" role="alert">{result.error}</p> :
@@ -48,13 +48,13 @@ function TriageQueue({ initialQueue }) {
     const input = new FormData(event.currentTarget);
     const departmentId = Number(input.get("departmentId"));
     const vitals = readVitalFields(input);
-    updateQueue(`triage/${encodeURIComponent(active.visitId)}/send`, { departmentId, vitals },
+    updateQueue(`triage/${encodeURIComponent(active.visitId)}/send`, { departmentId, subject: input.get("subject"), vitals },
       "Patient sent to the department queue.");
   }
 
   return <>
     <section className="dashboard-section section-heading">
-      <p>{waiting} waiting for triage in your department</p>
+      <p>{waiting} waiting for OPD triage</p>
       <button type="button" disabled={busy} onClick={() => updateQueue()}>Refresh queue</button>
       <button type="button" className="primary-button next-queue-button" disabled={busy || Boolean(active) || waiting === 0}
         onClick={() => updateQueue("triage/next", {})}>Next queue</button>
@@ -63,8 +63,10 @@ function TriageQueue({ initialQueue }) {
     {error && <p className="dashboard-error" role="alert">{error}</p>}
     {active && <section className="dashboard-section">
       <div className="section-heading"><h2>{active.name}</h2><p>HN {active.hn} · VN {active.visitId}</p></div>
-      {active.chiefComplaint && <p>{active.chiefComplaint}</p>}
       <form key={active.visitId} className="consultation-form" onSubmit={send}>
+        <label>Subject / chief complaint
+          <textarea name="subject" defaultValue={active.chiefComplaint ?? ""} maxLength={2000} required disabled={busy} />
+        </label>
         <VitalFields disabled={busy} />
         <div className="care-filters">
           <label>Send to department

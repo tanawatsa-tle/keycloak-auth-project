@@ -51,10 +51,20 @@ export default function PatientRegistryPage() {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
     return run(async () => {
-      const { patient } = await hospital.savePatient(editor.id, values);
+      const { patient, visitId } = await hospital.savePatient(editor.id, values);
       setEditor(patient);
       setPatients(null);
-      setStatus(editor.id ? `Saved HN ${patient.id}.` : `Registered patient with HN ${patient.id}.`);
+      setStatus(editor.id ? `Saved HN ${patient.id}.` : `Registered HN ${patient.id} and queued for OPD triage (VN ${visitId}).`);
+    });
+  }
+
+  function queue() {
+    return run(async () => {
+      const { visitId, alreadyQueued } = await hospital.getHospitalData(
+        `patients/${encodeURIComponent(editor.id)}/triage`, undefined, "{}",
+      );
+      setStatus(alreadyQueued ? `An OPD visit is already active (VN ${visitId}).` :
+        `Sent to OPD triage (VN ${visitId}).`);
     });
   }
 
@@ -79,7 +89,7 @@ export default function PatientRegistryPage() {
             {id} · {firstName} {lastName}
           </button>
         </li>)}
-      </ul> : <p>No patients found in your department.</p>)}
+      </ul> : <p>No patients found.</p>)}
     </section>
     {editor && <section className="dashboard-section">
       <h2>{editor.id ? `Patient details · HN ${editor.id}` : "Register patient"}</h2>
@@ -89,7 +99,8 @@ export default function PatientRegistryPage() {
           <input {...field} autoComplete="off" defaultValue={editor[field.name] ?? ""} readOnly={busy} />
         </label>)}
         <div className="section-heading">
-          <button className="record-link-button" disabled={busy}>{editor.id ? "Save changes" : "Create patient"}</button>
+          <button className="record-link-button" disabled={busy}>{editor.id ? "Save changes" : "Register and queue for triage"}</button>
+          {editor.id && <button type="button" className="record-link-button" disabled={busy} onClick={queue}>Send to OPD triage</button>}
           <button type="button" className="record-link-button" disabled={busy} onClick={() => {
             setEditor(null);
             setError("");

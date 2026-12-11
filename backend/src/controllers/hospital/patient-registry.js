@@ -25,7 +25,7 @@ export function patientRegistryController(hospital, requireAuth) {
 
   async function requireRegistration(req, res, next) {
     const staff = await hospital.staffFor(req.session.user);
-    if (!staff?.dept_id || !staffPages.patients.includes(staff.staff_type)) {
+    if (!staffPages.patients.includes(staff?.staff_type)) {
       return res.status(403).json({ message: "Patient registration access is required." });
     }
     req.registrationDepartmentId = staff.dept_id;
@@ -44,11 +44,11 @@ export function patientRegistryController(hospital, requireAuth) {
     if (!search || search.length > 200 || search.includes("\0")) {
       return res.status(400).json({ message: "Enter an HN, national ID, or patient name to search." });
     }
-    res.json({ patients: await registry.search(req.registrationDepartmentId, search) });
+    res.json({ patients: await registry.search(search) });
   });
 
   routes.get("/patients/:id", requireRegistration, requirePatientId, async (req, res) => {
-    const patient = await registry.find(req.registrationDepartmentId, req.params.id);
+    const patient = await registry.find(req.params.id);
     if (!patient) return res.status(404).json({ message: "Patient not found." });
     res.json({ patient });
   });
@@ -66,6 +66,12 @@ export function patientRegistryController(hospital, requireAuth) {
     if (result.status === 409) return res.status(409).json({ message: "A matching patient record already exists." });
     res.status(id ? 200 : 201).json(result);
   }
+
+  routes.post("/patients/:id/triage", requireRegistration, requirePatientId, async (req, res) => {
+    const result = await registry.queue(req.params.id);
+    if (result.status === 404) return res.status(404).json({ message: "Patient not found." });
+    res.status(result.alreadyQueued ? 200 : 201).json(result);
+  });
 
   routes.post("/patients", requireRegistration, save);
   routes.put("/patients/:id", requireRegistration, requirePatientId, save);

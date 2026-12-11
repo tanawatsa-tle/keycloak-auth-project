@@ -1,14 +1,21 @@
 import { randomUUID } from "node:crypto";
+import { opdTriageDepartmentId } from "../../constants/hospital-access.js";
 import { hospitalController } from "./controller.js";
 import { insertVisitVitals, parseVitals } from "../../repositories/consultation-vitals.js";
+
+const triageDestinations = `
+  SELECT dept_id AS id, dept_name AS name FROM hr.departments
+  WHERE parent_id = (SELECT parent_id FROM hr.departments WHERE dept_id = $1)
+    AND dept_id <> $1
+`;
 
 export function triageController({ query, staffFor, accountTransaction }, requireAuth) {
   const routes = hospitalController("Nurse triage", requireAuth);
 
   async function requireNurse(req, res, next) {
     const staff = await staffFor(req.session.user);
-    if (staff?.staff_type !== "NURSE" || staff.dept_id == null) {
-      return res.status(403).json({ message: "Nurse access and a department assignment are required." });
+    if (staff?.staff_type !== "NURSE" || staff.dept_id !== opdTriageDepartmentId) {
+      return res.status(403).json({ message: "An OPD Triage nurse assignment is required." });
     }
     req.triageNurseId = staff.staff_id;
     req.triageDepartmentId = staff.dept_id;
@@ -29,7 +36,7 @@ export function triageController({ query, staffFor, accountTransaction }, requir
         SELECT count(*)::int AS waiting FROM emr.visits
         WHERE visit_type = 'OPD' AND status = 'TRIAGE_WAITING' AND dept_id = $1
       `, [req.triageDepartmentId]),
-      query("SELECT dept_id AS id, dept_name AS name FROM hr.departments ORDER BY dept_name, dept_id"),
+      query(`${triageDestinations} ORDER BY dept_name, dept_id`, [opdTriageDepartmentId]),
     ]);
     res.json({ active: active ?? null, waiting: queue.waiting, departments });
   });
@@ -66,22 +73,26 @@ export function triageController({ query, staffFor, accountTransaction }, requir
   });
 
   routes.post("/triage/:visitId/send", requireNurse, async (req, res) => {
-    const { departmentId, vitals = {} } = req.body ?? {};
-    if (!Number.isInteger(departmentId) || departmentId < 1 || departmentId > 2147483647) {
+    const { departmentId, subject, vitals = {} } = req.body ?? {};
+    if (!Number.isInteger(departmentId) || departmentId < 1 || departmentId > 2147483647 || departmentId === opdTriageDepartmentId) {
       return res.status(400).json({ message: "Select a department." });
+    }
+    const complaint = typeof subject === "string" ? subject.trim() : "";
+    if (!complaint || complaint.length > 2000 || complaint.includes("\0")) {
+      return res.status(400).json({ message: "Enter a subject or chief complaint (up to 2,000 characters)." });
     }
     const vitalValues = parseVitals(vitals);
     if (!vitalValues) {
       return res.status(400).json({ message: "Check the vital signs and use the precision shown in the form." });
     }
     const result = await accountTransaction(async (client) => {
-      const { rowCount } = await client.query("SELECT 1 FROM hr.departments WHERE dept_id = $1 FOR KEY SHARE", [departmentId]);
-      if (!rowCount) return { code: 400, message: "Select an existing department." };
+      const { rowCount } = await client.query(`${triageDestinations} AND dept_id = $2 FOR KEY SHARE`, [opdTriageDepartmentId, departmentId]);
+      if (!rowCount) return { code: 400, message: "Select an OPD department." };
       const { rows: [visit] } = await client.query(`
-        UPDATE emr.visits SET dept_id = $1, status = 'WAITING', doctor_staff_id = NULL
+        UPDATE emr.visits SET dept_id = $1, status = 'WAITING', doctor_staff_id = NULL, chief_complaint = $5
         WHERE visit_id = $2 AND visit_type = 'OPD' AND status = 'IN_TRIAGE' AND triage_nurse_staff_id = $3 AND dept_id = $4
         RETURNING visit_id AS "visitId"
-      `, [departmentId, req.params.visitId, req.triageNurseId, req.triageDepartmentId]);
+      `, [departmentId, req.params.visitId, req.triageNurseId, req.triageDepartmentId, complaint]);
       if (!visit) return { code: 409, message: "This visit is no longer assigned to you for triage." };
       if (vitalValues.some((value) => value !== null)) {
         await insertVisitVitals(client, visit.visitId, req.triageNurseId, vitalValues);

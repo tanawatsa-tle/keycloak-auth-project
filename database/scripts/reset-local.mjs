@@ -203,8 +203,15 @@ END
 $check$;
 COMMIT;`));
   committed = true;
-  const triage = readFileSync(new URL("../../backend/prisma/migrations/20261208000000_nurse_triage_queue/migration.sql", import.meta.url), "utf8");
-  console.log(psql(triage));
+  for (const migration of [
+    "20261208000000_nurse_triage_queue",
+    "20261209000000_opd_event_outbox",
+    "20261209100000_patient_registry",
+    "20261211120000_hospital_divisions",
+  ]) {
+    const file = new URL(`../../backend/prisma/migrations/${migration}/migration.sql`, import.meta.url);
+    console.log(psql(readFileSync(file, "utf8")));
+  }
 } catch (error) {
   if (!committed) {
     for (const { id } of accounts) {

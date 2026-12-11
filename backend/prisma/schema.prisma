@@ -235,9 +235,19 @@ model wards {
   @@schema("facility")
 }
 
+model divisions {
+  division_id   Int           @id @default(autoincrement())
+  division_name String        @unique @db.VarChar(100)
+  departments   departments[]
+
+  @@schema("hr")
+}
+
 model departments {
   dept_id   Int      @id @default(autoincrement())
   dept_name String   @db.VarChar(100)
+  parent_id Int
+  division  divisions @relation(fields: [parent_id], references: [division_id], onDelete: NoAction, onUpdate: NoAction)
   visits    visits[]
   wards     wards[]
   staff     staff[]

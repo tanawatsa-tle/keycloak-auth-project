@@ -9,3 +9,5 @@ export const staffPages = {
   settings: ["HR"],
 };
 export const wardStaff = ["NURSE"];
+
+export const opdTriageDepartmentId = 101;
