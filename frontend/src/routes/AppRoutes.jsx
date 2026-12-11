@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import keycloak from "../services/keycloak";
 import { hospital } from "../services/hospital";
 import { Dashboard, PersonalInformation, PatientPage, AdminPage, AuditPage } from "../pages/Dashboards";
-import { PharmacyPage, RegistrationPage, SettingsPage, WardPage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
+import { PharmacyPage, PharmacyHistoryPage, RegistrationPage, SettingsPage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
 
 import PatientRegistryPage from "../pages/hospital/PatientRegistryPage";
 import NurseTriagePage from "../pages/hospital/NurseTriagePage";
@@ -43,9 +43,8 @@ function AppRoutes() {
     [pages.includes("registration"), "/opd-registration", "OPD registration"],
     [pages.includes("consultation"), "/doctor-consultation", "Consult"],
     [pages.includes("history"), "/patient-care-history", "Patient care history"],
-    [pages.includes("dashboard"), "/wards/dashboard", "Ward dashboard"],
-    [pages.includes("mar"), "/wards/mar", "Medication administration"],
     [pages.includes("pharmacy"), "/pharmacy/dispense", "Pharmacy dispensing"],
+    [pages.includes("pharmacy"), "/pharmacy/history", "Dispensing history"],
     [role === "admin" || pages.includes("settings"), "/admin/settings", "Hospital settings"],
   ].filter(([allowed]) => allowed).map(([, path, label]) => [path, label]);
   const clinicalHome = pages.includes("triage") ? "/nurse-triage" : pages.includes("consultation") ? "/doctor-consultation" : links[0]?.[0];
@@ -73,15 +72,10 @@ function AppRoutes() {
           </>}
           {pages.includes("patients") && <Route path="/patients" element={<PatientRegistryPage />} />}
           {pages.includes("registration") && <Route path="/opd-registration" element={<RegistrationPage />} />}
-          {pages.includes("dashboard") && <>
-            <Route path="/wards/dashboard" element={<WardPage key="dashboard" page="dashboard" />} />
-            <Route path="/wards/:wardId/dashboard" element={<WardPage key="dashboard" page="dashboard" />} />
+          {pages.includes("pharmacy") && <>
+            <Route path="/pharmacy/dispense" element={<PharmacyPage />} />
+            <Route path="/pharmacy/history" element={<PharmacyHistoryPage />} />
           </>}
-          {pages.includes("mar") && <>
-            <Route path="/wards/mar" element={<WardPage key="mar" page="mar" />} />
-            <Route path="/wards/:wardId/mar" element={<WardPage key="mar" page="mar" />} />
-          </>}
-          {pages.includes("pharmacy") && <Route path="/pharmacy/dispense" element={<PharmacyPage />} />}
           {(role === "admin" || pages.includes("settings")) && <Route path="/admin/settings" element={<SettingsPage canManageAccounts={role === "admin"} />} />}
           {role === "admin" && <>
             <Route path="/admin/overview" element={<AdminPage currentUserId={user.id} />} />

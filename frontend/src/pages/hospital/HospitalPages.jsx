@@ -101,7 +101,7 @@ function HistoryOrder({ order, onChange }) {
   </label>;
 }
 
-function DataTable({ title, rows, columns = sectionColumns[title], empty = "No records to display.", visitLink, filterStatus }) {
+function DataTable({ title, rows, columns = sectionColumns[title], empty = "No records to display.", visitLink, rowAction, filterStatus }) {
   const [status, setStatus] = useState("");
   const statuses = filterStatus ? [...new Set(rows.map((row) => row.Status).filter(Boolean))] : [];
   const currentStatus = statuses.includes(status) ? status : "";
@@ -127,6 +127,7 @@ function DataTable({ title, rows, columns = sectionColumns[title], empty = "No r
         <thead><tr>
           {columns.map((column) => <th scope="col" key={column}>{title === "Diagnoses" && column === "Code" ? "ICD-Code" : column}</th>)}
           {visitLink && <th scope="col">Details</th>}
+          {rowAction && <th scope="col">Action</th>}
         </tr></thead>
         <tbody>{page.map((row, index) => <Fragment key={index}>
           <tr>
@@ -135,6 +136,7 @@ function DataTable({ title, rows, columns = sectionColumns[title], empty = "No r
               <Link className="record-link-button" to={visitLink(row["Visit (VN)"])}
                 aria-label={`More details for visit ${row["Visit (VN)"]}`}>More details</Link>
             </td>}
+            {rowAction && <td>{rowAction(row, page[index - 1])}</td>}
           </tr>
           {title === "Treatment notes" && <tr>
             <td colSpan={columns.length}>
@@ -468,70 +470,78 @@ export function RegistrationPage() {
   </>;
 }
 
-export function WardPage({ page }) {
-  const { wardId } = useParams();
-  const dashboard = page === "dashboard";
-  const title = dashboard ? "Ward dashboard" : "Medication administration";
+const prescriptionColumns = ["Order", "Patient (HN)", "Medication", "Quantity", "Instructions"];
+
+function PrescriptionQueue({ rows }) {
+  const [completedOrders, setCompletedOrders] = useState([]);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
+  const pending = rows.filter((row) => !completedOrders.includes(row.Order));
+  const selectedItems = pending.filter((row) => row.Order === selectedOrder);
+
+  async function dispense() {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const result = await hospital.getHospitalData(
+        `pharmacy/${encodeURIComponent(selectedOrder)}/dispense`, undefined, "{}",
+      );
+      setCompletedOrders((current) => [...current, result.orderId]);
+      setSelectedOrder(null);
+      setMessage({ text: result.alreadyDispensed
+        ? `Order ${result.orderId} was already dispensed.`
+        : `Order ${result.orderId} dispensed.` });
+    } catch (error) {
+      setMessage({ error: true, text: error.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return <>
-    <Heading title={title}>{dashboard ? "Bed status and current admissions by room." : "Scheduled medication and administration status by ward."}</Heading>
-    <HospitalResult path={`wards/${page}${wardId ? `/${encodeURIComponent(wardId)}` : ""}`}>
-      {({ wards, rows }) => <>
-        <nav className="dashboard-section ward-picker" aria-label="Select a ward">
-          {wards.length ? <PagedList rows={wards} label="Ward selection pages">{(wardPage) => wardPage.map(({ id, name }) => <Link
-            className="record-link-button" to={`/wards/${id}/${page}`}
-            aria-current={String(id) === wardId ? "page" : undefined} key={id}
-          >{name}</Link>)}</PagedList> : <p>No wards are available for your account.</p>}
-        </nav>
-        {!wardId && wards.length > 0 && <p>Select a ward to see its {dashboard ? "beds" : "medication records"}.</p>}
-        {rows && (dashboard ? <BedMap rows={rows} /> : <DataTable title="Medication administration record" rows={rows} filterStatus
-          columns={["Bed", "Patient (HN)", "Medication", "Scheduled", "Given", "Status"]} />)}
-      </>}
-    </HospitalResult>
+    {message && <p role={message.error ? "alert" : "status"} className={message.error ? "dashboard-error" : undefined}>
+      {message.text}
+    </p>}
+    {selectedItems.length > 0 && <section className="dashboard-section">
+      <h2>Confirm dispensing for order {selectedOrder}</h2>
+      <p>Patient HN {selectedItems[0]["Patient (HN)"]}</p>
+      <p>Allergies: {selectedItems[0].Allergies || "Not recorded"}</p>
+      <ul>{selectedItems.map((item, index) => <li key={index}>
+        {item.Medication} · Quantity {item.Quantity}{item.Instructions && ` · ${item.Instructions}`}
+      </li>)}</ul>
+      <div className="clinical-actions">
+        <button type="button" className="primary-button" onClick={dispense} disabled={saving}>
+          {saving ? "Confirming…" : "Confirm dispensing"}
+        </button>
+        <button type="button" onClick={() => setSelectedOrder(null)} disabled={saving}>Cancel</button>
+      </div>
+    </section>}
+    <DataTable title="Prescription queue" rows={pending} filterStatus
+      columns={[...prescriptionColumns, "Allergies", "Status", "Ordered"]}
+      empty="No prescriptions are waiting to be dispensed."
+      rowAction={(row, previous) => previous?.Order !== row.Order && (
+        <button type="button" disabled={saving} onClick={() => { setSelectedOrder(row.Order); setMessage(null); }}
+          aria-label={`Dispense order ${row.Order}`}>Dispense</button>
+      )} />
   </>;
-}
-
-function groupBedsByRoom(beds) {
-  const rooms = new Map();
-  for (const bed of beds) {
-    if (!rooms.has(bed.room)) rooms.set(bed.room, []);
-    rooms.get(bed.room).push(bed);
-  }
-  return [...rooms];
-}
-
-function BedMap({ rows }) {
-  const totals = new Map();
-  for (const bed of rows) {
-    totals.set(bed.status, (totals.get(bed.status) ?? 0) + 1);
-  }
-
-  return <section className="dashboard-section">
-    <div className="section-heading"><h2>Bed map</h2><p>{rows.length} {rows.length === 1 ? "bed" : "beds"}</p></div>
-    {rows.length ? <>
-      <dl className="bed-summary">
-        {[...totals].map(([status, count]) => <div key={status ?? "unknown"}>
-          <dt><Status value={status} /></dt><dd>{count}</dd>
-        </div>)}
-      </dl>
-      <PagedList rows={rows} label="Bed map pages">{(page) => groupBedsByRoom(page).map(([room, beds]) => <section className="ward-group" key={room}>
-        <h3>Room {room}</h3>
-        <ul className="bed-grid">
-          {beds.map(({ id, bed, status, hn, patient }) => <li key={id}>
-            <div className="section-heading"><strong>Bed {bed}</strong><Status value={status} /></div>
-            {hn && <p>{patient}<br />HN {hn}</p>}
-          </li>)}
-        </ul>
-      </section>)}</PagedList>
-    </> : <p className="hospital-empty">No beds configured in this ward.</p>}
-  </section>;
 }
 
 export function PharmacyPage() {
   return <>
-    <Heading title="Pharmacy dispensing">Review pending outpatient and inpatient prescriptions.</Heading>
-    <HospitalResult path="pharmacy">
-      {({ rows }) => <DataTable title="Prescription queue" rows={rows} filterStatus
-        columns={["Order", "Patient (HN)", "Medication", "Quantity", "Instructions", "Allergies", "Status", "Ordered"]} empty="No prescriptions are waiting to be dispensed." />}
+    <Heading title="Pharmacy dispensing">Review and confirm take-home prescriptions.</Heading>
+    <div><Link className="record-link-button" to="/pharmacy/history">Dispensing history</Link></div>
+    <HospitalResult path="pharmacy">{({ rows }) => <PrescriptionQueue rows={rows} />}</HospitalResult>
+  </>;
+}
+
+export function PharmacyHistoryPage() {
+  return <>
+    <Heading title="Dispensing history" />
+    <div><Link className="record-link-button" to="/pharmacy/dispense">Back to prescription queue</Link></div>
+    <HospitalResult path="pharmacy/history">
+      {({ rows }) => <DataTable title="Dispensed prescriptions" rows={rows}
+        columns={[...prescriptionColumns, "Dispensed by", "Dispensed"]} empty="No dispensing records found." />}
     </HospitalResult>
   </>;
 }

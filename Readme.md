@@ -117,7 +117,8 @@ flowchart TD
 | `GET /api/hospital/access` | มีเซสชันแอป | คืนหน้าที่เข้าได้ ประเภทบุคลากร และชื่อแผนก |
 | `GET /api/hospital/triage` | พยาบาล | ดูจำนวนคนรอ เคสที่ตนรับอยู่ และรายการแผนก |
 | `POST /api/hospital/triage/next` | พยาบาล | เรียกผู้ป่วยรายถัดไปเมื่อพยาบาลยังไม่มีเคสคัดกรอง |
-| `POST /api/hospital/triage/:visitId/send` | พยาบาลเจ้าของเคส | บันทึก Vital signs ที่กรอกและส่งผู้ป่วยเข้าคิวแผนก |
+| `POST /api/hospital/triage/:visitId/send` | พยาบาลคัดกรองเจ้าของเคส | บันทึก Subject และส่งเข้าคิวพยาบาลแผนก |
+| `POST /api/hospital/triage/:visitId/vitals` | พยาบาลแผนกเจ้าของเคส | บันทึก Vital signs และส่งเข้าคิวแพทย์ |
 | `POST /api/hospital/opd/consultation/queue/next` | แพทย์ | เรียกคนถัดไปเมื่อแผนกยังไม่มีเคสกำลังตรวจ |
 | `GET /api/hospital/history/:patientId` | แพทย์หรือพยาบาล | ดูประวัติการตรวจ Completed ตามขอบเขตสิทธิ์ |
 
@@ -241,12 +242,11 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 | --- | --- |
 | `/patients` | เจ้าหน้าที่ทะเบียนลงทะเบียน ค้นหา ดู และแก้ไขข้อมูลผู้ป่วยข้ามแผนก |
 | `/opd-registration` | เจ้าหน้าที่ทะเบียนค้นหาคิว OPD ทุกแผนก ส่วนพยาบาลค้นคิวแผนกตนเองได้ด้วย HN เลขบัตรประชาชน หรือชื่อ |
-| `/nurse-triage` | พยาบาลแผนกคัดกรอง OPD รับคิวทีละคน กรอก Subject และ Vital signs แล้วส่งไปแผนกตรวจ |
+| `/nurse-triage` | พยาบาลคัดกรอง OPD กรอก Subject แล้วส่งเข้าคิวแผนก พยาบาลแผนกเรียกคิวของตน บันทึก Vital signs และส่งให้แพทย์ |
 | `/doctor-consultation` | ดูคิว OPD ของแผนก แพทย์เรียกคิวและบันทึก SOAP หรือสั่งยาเมื่อเคสอยู่ระหว่างตรวจ |
 | `/patient-care-history` | แพทย์และพยาบาลดูเฉพาะการตรวจ Completed ตามขอบเขตสิทธิ์ |
-| `/wards/:wardId/dashboard` | ผังเตียงตามวอร์ดที่ได้รับมอบหมาย แพทย์เห็นข้อมูลระบุตัวผู้ป่วยเฉพาะเคสที่ตนดูแล |
-| `/wards/:wardId/mar` | พยาบาลดูรายการให้ยาของผู้ป่วยปัจจุบันในวอร์ด แพทย์และเภสัชกรดูรายการที่มีผลบันทึกแล้ว |
-| `/pharmacy/dispense` | เภสัชกรดูคิวใบสั่งยาที่ยังรอจ่าย |
+| `/pharmacy/dispense` | เภสัชกรตรวจคิวและยืนยันจ่ายยากลับบ้านทั้งใบสั่ง |
+| `/pharmacy/history` | เภสัชกรดูประวัติยา ผู้จ่าย และเวลาจ่าย |
 | `/admin/settings` | ผู้ดูแลและ HR ดูทะเบียนบุคลากร วอร์ด ห้อง และรายการบริการ ผู้ดูแลจัดการบัญชีได้ที่ `/admin/overview` |
 | `/my-health` | ผู้ป่วยดู HN ประวัติการตรวจ ผลวินิจฉัย และยาที่จ่ายแล้วของตนเอง |
 
@@ -267,13 +267,14 @@ Login และ Refresh session ติดต่อ Keycloak เพื่อร�
 #### คิว OPD จากพยาบาลถึงแพทย์
 
 1. การบันทึกทะเบียนผู้ป่วยใหม่จะสร้าง OPD visit ในแผนกคัดกรอง (รหัส 101) และเริ่มที่ `TRIAGE_WAITING` พยาบาลกด **Next queue** เพื่อรับเคสเป็น `IN_TRIAGE` และรับได้ทีละหนึ่งเคสต่อคน
-2. พยาบาลกรอก **Subject / chief complaint** บันทึก Vital signs ตามที่วัดได้ และเลือกแผนก OPD ใน **Send to department** ระบบบันทึกค่ากับ `visit_id` ใน `emr.vital_signs` พร้อมส่งเคสเป็น `WAITING` ในแผนกที่เลือก
-3. แพทย์กด **Next queue** เพื่อเริ่ม `IN_CONSULTATION` เมื่อแผนกไม่มีเคสกำลังตรวจ เคส Waiting เปิดดูรายละเอียดได้ ส่วนฟอร์มบันทึกแสดงเมื่อผู้ใช้มีสิทธิ์บันทึกเคส In consultation
-4. หน้า Consult แสดง **Latest recorded vital signs** เหนือ **Medication order** แพทย์กด **Edit** เพื่อแก้ค่าแล้วกด **Save consultation** ระบบเพิ่มบันทึกใหม่และเก็บค่าเดิมไว้ในประวัติ การจบเคสโดยไม่มีใบสั่งยาจะเปลี่ยนเป็น `COMPLETED` ส่วนการส่งใบสั่งยาจะเปลี่ยนเป็น `PHARMACY`
+2. พยาบาลคัดกรองกรอก **Subject / chief complaint** และเลือกแผนก OPD ใน **Send to department nurse** เพื่อส่งเคสเป็น `VITALS_WAITING`
+3. พยาบาลแผนกกด **Next queue** เพื่อรับเคสเป็น `IN_VITALS` แล้วกด **Save vitals and send to doctor** เพื่อบันทึกการวัดและเปลี่ยนสถานะเป็น `WAITING` สำหรับแพทย์
+4. แพทย์กด **Next queue** เพื่อเริ่ม `IN_CONSULTATION` เมื่อแผนกไม่มีเคสกำลังตรวจ เคส Waiting เปิดดูรายละเอียดได้ ส่วนฟอร์มบันทึกแสดงเมื่อผู้ใช้มีสิทธิ์บันทึกเคส In consultation
+5. หน้า Consult แสดง **Latest recorded vital signs** เหนือ **Medication order** แพทย์กด **Edit** เพื่อแก้ค่าแล้วกด **Save consultation** ระบบเพิ่มบันทึกใหม่และเก็บค่าเดิมไว้ในประวัติ การจบเคสโดยไม่มีใบสั่งยาจะเปลี่ยนเป็น `COMPLETED` ส่วนการส่งใบสั่งยาจะเปลี่ยนเป็น `PHARMACY`
 
 การสร้างบุคลากรต้องมี `ROLE_STAFF` และ `ROLE_<staff_type>` ใน Keycloak พร้อม Department ID จาก Hospital DB หากเปิดใช้งานไม่สำเร็จกด **Activate** ซ้ำได้ การระงับบัญชีผู้ป่วยที่ผูก HN ต้องใช้ migration สถานะผู้ป่วยตามหัวข้อ Prisma migrations บัญชีฐานข้อมูลต้องมีสิทธิ์เขียน `hr.staff` และอัปเดต `emr.patients` เพื่อจัดการบัญชี รหัสผ่านอยู่ใน Keycloak
 
-เมื่อแพทย์หรือพยาบาลเปิดรายละเอียดจากหน้า Consult หรือ Patient care history ระบบตรวจ role claim และขอบเขตผู้ป่วยอีกครั้ง แล้วบันทึกเหตุการณ์ `VIEW_PATIENT_DETAILS` พร้อมบัญชีผู้เปิดดูและรหัสผู้ป่วยไว้ใน SQLite และแสดงใน **Admin → Audit log → User events** ไฟล์เริ่มต้นอยู่ที่ `backend/patient-view-log.sqlite` ตั้ง `PATIENT_VIEW_LOG_PATH` ได้หากต้องการใช้ตำแหน่งจัดเก็บอื่น
+เมื่อแพทย์เปิดรายละเอียดจากหน้า Consult หรือเมื่อแพทย์และพยาบาลเปิด Patient care history ระบบตรวจ role claim และขอบเขตผู้ป่วยอีกครั้ง แล้วบันทึกเหตุการณ์ `VIEW_PATIENT_DETAILS` พร้อมบัญชีผู้เปิดดูและรหัสผู้ป่วยไว้ใน SQLite และแสดงใน **Admin → Audit log → User events** ไฟล์เริ่มต้นอยู่ที่ `backend/patient-view-log.sqlite` ตั้ง `PATIENT_VIEW_LOG_PATH` ได้หากต้องการใช้ตำแหน่งจัดเก็บอื่น
 
 ### HIS API สำหรับระบบภายนอก
 
