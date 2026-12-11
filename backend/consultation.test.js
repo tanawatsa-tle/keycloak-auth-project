@@ -29,7 +29,7 @@ test("Hospital controllers mount together and a doctor can save SOAP fields and 
         if (sql.includes("FROM hr.departments")) return { rows: [] };
         if (sql.includes("SELECT 1 FROM emr.visits")) return { rowCount: Number(visitStatus === "IN_CONSULTATION") };
         if (sql.includes("WITH next_visit")) {
-          assert.match(sql, /ORDER BY visit_datetime ASC/);
+          assert.match(sql, /ORDER BY coalesce\(opd_queue_entered_at, visit_datetime\) ASC/);
           assert.deepEqual(parameters, [12, 7]);
           visitStatus = "IN_CONSULTATION";
           return { rows: [{ visitId: "VN-01" }] };
@@ -83,6 +83,13 @@ test("Hospital controllers mount together and a doctor can save SOAP fields and 
       body: JSON.stringify({ note, vitals: measurements }),
     });
 
+    const nurseHeaders = { "test-staff-type": "NURSE" };
+    const nurseAccess = await fetch(`${base}/api/hospital/access`, { headers: nurseHeaders }).then((response) => response.json());
+    assert.deepEqual(nurseAccess.pages, ["registration", "history"]);
+    for (const path of ["/opd/consultation/VN-01", "/wards/dashboard", "/wards/mar"]) {
+      assert.equal((await fetch(`${base}/api/hospital${path}`, { headers: nurseHeaders })).status, 403);
+    }
+    assert.equal((await save("NURSE")).status, 403);
     assert.equal((await save("PATIENT")).status, 403);
     assert.equal((await save("DOCTOR", { spo2: 101 })).status, 400);
     assert.equal(insertedVitals, undefined);

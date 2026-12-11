@@ -32,7 +32,7 @@ export function opdQueueController({ query, staffFor, accountTransaction }, requ
         WITH next_visit AS (
           SELECT visit_id FROM emr.visits
           WHERE dept_id = $1 AND visit_type = 'OPD' AND status = 'WAITING'
-          ORDER BY visit_datetime ASC NULLS LAST, visit_id
+          ORDER BY coalesce(opd_queue_entered_at, visit_datetime) ASC NULLS LAST, visit_id
           LIMIT 1 FOR UPDATE
         )
         UPDATE emr.visits v
@@ -61,7 +61,7 @@ export function opdQueueController({ query, staffFor, accountTransaction }, requ
     const rows = await query(`${VISITS}
       WHERE v.visit_type = 'OPD' AND ($4 OR v.dept_id = $1)
         AND (v.status IN ('WAITING', 'IN_CONSULTATION', 'PHARMACY')
-             OR ($3 = 'registration' AND v.status IN ('TRIAGE_WAITING', 'IN_TRIAGE')))
+             OR ($3 = 'registration' AND v.status IN ('TRIAGE_WAITING', 'IN_TRIAGE', 'VITALS_WAITING', 'IN_VITALS')))
         AND ($2 = '' OR (upper(p.patient_id) = upper($5) OR p.national_id = $2
              OR strpos(lower(concat_ws(' ', p.first_name_th, p.last_name_th)), lower($2)) > 0))
       ORDER BY v.visit_datetime DESC, v.visit_id

@@ -16,9 +16,11 @@ function HospitalResult({ path, body, children }) {
 }
 
 const statusLabels = {
-  TRIAGE_WAITING: "Waiting for nurse",
-  IN_TRIAGE: "With nurse",
-  WAITING: "Waiting",
+  TRIAGE_WAITING: "Waiting for screening",
+  IN_TRIAGE: "In screening",
+  VITALS_WAITING: "Waiting for vital signs",
+  IN_VITALS: "Taking vital signs",
+  WAITING: "Waiting for doctor",
   IN_CONSULTATION: "In consultation",
   PHARMACY: "At pharmacy",
   AVAILABLE: "Available",

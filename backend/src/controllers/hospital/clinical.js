@@ -161,7 +161,7 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
 
   routes.get(["/history", "/history/:patientId"], async (req, res) => {
     const staff = await staffFor(req.session.user);
-    if (!staffPages.consultation.includes(staff?.staff_type)) {
+    if (!staffPages.history.includes(staff?.staff_type)) {
       return res.status(403).json({ message: "Patient care history access is required." });
     }
     const { patientId } = req.params;

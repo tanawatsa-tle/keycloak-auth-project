@@ -208,6 +208,9 @@ COMMIT;`));
     "20261209000000_opd_event_outbox",
     "20261209100000_patient_registry",
     "20261211120000_hospital_divisions",
+    "20261211130000_ward_structure",
+    "20261211140000_opd_vitals_queue",
+    "20261211150000_opd_doctor_queue_event",
   ]) {
     const file = new URL(`../../backend/prisma/migrations/${migration}/migration.sql`, import.meta.url);
     console.log(psql(readFileSync(file, "utf8")));

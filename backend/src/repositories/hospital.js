@@ -37,7 +37,7 @@ export function hospitalStore(connectionString) {
   async function staffFor(user) {
     if (!user.staffId) return null;
     const [staff] = await query(`
-      SELECT s.staff_id, s.staff_type, s.dept_id, d.dept_name
+      SELECT s.staff_id, s.staff_type, s.dept_id, d.dept_name, d.parent_id AS division_id
       FROM hr.staff s LEFT JOIN hr.departments d ON d.dept_id = s.dept_id
       WHERE s.staff_id = $1 AND s.keycloak_user_id::text = $2 AND s.is_active IS TRUE
     `, [user.staffId, user.id]);

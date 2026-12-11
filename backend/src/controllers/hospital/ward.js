@@ -1,5 +1,5 @@
 import { hospitalController } from "./controller.js";
-import { staffPages, wardStaff } from "../../constants/hospital-access.js";
+import { staffPages } from "../../constants/hospital-access.js";
 import { WARD_SCOPE } from "../../repositories/ward-scope.js";
 
 export function wardController({ query, staffFor }, requireAuth) {
@@ -8,15 +8,6 @@ export function wardController({ query, staffFor }, requireAuth) {
   async function wardsFor(staff, page) {
     if (page === "mar" && staff.staff_type === "PHARMACIST") {
       return query("SELECT ward_id AS id, ward_name AS name FROM facility.wards ORDER BY ward_name, ward_id");
-    }
-    if (wardStaff.includes(staff.staff_type)) {
-      return query(`
-        SELECT DISTINCT w.ward_id AS id, w.ward_name AS name
-        FROM facility.wards w JOIN hr.ward_staff_assignments s USING (ward_id)
-        WHERE s.staff_id = $1 AND s.start_date <= CURRENT_DATE
-          AND (s.end_date IS NULL OR s.end_date >= CURRENT_DATE)
-        ORDER BY name, id
-      `, [staff.staff_id]);
     }
     return query(`
       WITH active_beds AS (${WARD_SCOPE})
@@ -41,7 +32,7 @@ export function wardController({ query, staffFor }, requireAuth) {
     if (!wards.some(({ id }) => String(id) === wardId)) {
       return res.status(404).json({ message: "This ward is outside your assignments." });
     }
-    const allowWardPatients = wardStaff.includes(staff.staff_type) || staff.staff_type === "PHARMACIST";
+    const allowWardPatients = staff.staff_type === "PHARMACIST";
     const accessibleBeds = `
       SELECT a.* FROM active_beds a
       WHERE a.ward_id = $1 AND ($2::boolean OR EXISTS (
@@ -66,11 +57,10 @@ export function wardController({ query, staffFor }, requireAuth) {
       JOIN orders.medication_administrations m USING (admission_id)
       JOIN orders.order_items i ON i.item_id = m.order_item_id
       JOIN master.catalog c ON c.item_id = i.service_item_id
-      WHERE $4::boolean OR m.status IN ('GIVEN', 'HELD', 'REFUSED')
+      WHERE m.status IN ('GIVEN', 'HELD', 'REFUSED')
       ORDER BY m.scheduled_time DESC, m.mar_id
     `;
     const parameters = [wardId, allowWardPatients, staff.staff_id];
-    if (page === "mar") parameters.push(staff.staff_type === "NURSE");
     const rows = await query(`WITH active_beds AS (${WARD_SCOPE}), accessible_beds AS (${accessibleBeds}) ${sql}`, parameters);
     res.json({ wards, rows });
   });

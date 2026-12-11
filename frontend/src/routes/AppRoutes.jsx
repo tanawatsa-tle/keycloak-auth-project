@@ -38,7 +38,7 @@ function AppRoutes() {
 
   const pages = access?.pages ?? [];
   const links = [
-    [pages.includes("triage"), "/nurse-triage", "Nurse triage"],
+    [pages.includes("triage"), "/nurse-triage", access?.nurseQueue === "vitals" ? "Department nurse queue" : "Nurse triage"],
     [pages.includes("patients"), "/patients", "Patient registry"],
     [pages.includes("registration"), "/opd-registration", "OPD registration"],
     [pages.includes("consultation"), "/doctor-consultation", "Consult"],

@@ -12,7 +12,7 @@ const outboxes = [
       key: String(event.department_id),
       value: JSON.stringify({
         eventId: event.event_id,
-        type: "opd.triage.completed",
+        type: event.event_type,
         departmentId: event.department_id,
         occurredAt: event.occurred_at,
       }),

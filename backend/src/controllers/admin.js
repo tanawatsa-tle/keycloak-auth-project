@@ -306,7 +306,7 @@ export function adminController({
       if (!staff) throw accountError("This account is not linked to a staff record.", 409);
       if (staff.staff_type === "NURSE" && staff.dept_id !== departmentId) {
         const { rowCount } = await db.query(
-          "SELECT 1 FROM emr.visits WHERE triage_nurse_staff_id = $1 AND status = 'IN_TRIAGE'", [staff.staff_id],
+          "SELECT 1 FROM emr.visits WHERE triage_nurse_staff_id = $1 AND status IN ('IN_TRIAGE', 'IN_VITALS')", [staff.staff_id],
         );
         if (rowCount) throw accountError("Finish the nurse's active triage visit before changing departments.", 409);
       }

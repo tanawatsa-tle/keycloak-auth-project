@@ -119,7 +119,8 @@ const documentation = {
   "PUT /api/admin/users/:id/password": { body: { password: { ...string, format: "password" } }, required: ["password"] },
   "POST /api/admin/users/:id/roles": { body: { role: string }, required: ["role"] },
   "POST /api/care/patients/:id/view": { body: {} },
-  "POST /api/hospital/triage/:visitId/send": { body: { departmentId: { type: "integer", minimum: 1 }, subject: { ...string, maxLength: 2000 }, vitals }, required: ["departmentId", "subject"] },
+  "POST /api/hospital/triage/:visitId/send": { body: { departmentId: { type: "integer", minimum: 1 }, subject: { ...string, maxLength: 2000 } }, required: ["departmentId", "subject"] },
+  "POST /api/hospital/triage/:visitId/vitals": { body: { vitals }, required: ["vitals"] },
   "POST /api/hospital/opd/:page": { body: { search: { ...string, maxLength: 200 } } },
   "POST /api/hospital/opd/consultation/:visitId": { body: {
     note: { type: "object" }, vitals, medications: { type: "array", items: { type: "object" } }, finish: { type: "boolean" },

@@ -8,6 +8,7 @@ model opd_event_outbox {
   sequence      BigInt   @id @default(autoincrement())
   event_id      String   @unique @db.Uuid
   department_id Int
+  event_type    String   @default("opd.triage.completed")
   occurred_at   DateTime @default(now()) @db.Timestamptz(6)
 
   @@schema("emr")
@@ -158,6 +159,7 @@ model visits {
   doctor_staff_id Int?
   triage_nurse_staff_id Int?
   visit_datetime  DateTime?         @default(now()) @db.Timestamp(6)
+  opd_queue_entered_at DateTime? @db.Timestamp(6)
   chief_complaint String?
   status          String?           @default("WAITING") @db.VarChar(20)
   admissions      admissions?

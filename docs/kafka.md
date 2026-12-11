@@ -8,14 +8,21 @@
 - บัญชีของ worker ต้องมี `SELECT, DELETE` และ `UPDATE (sequence)` บน `emr.patient_event_outbox` เพื่ออ่าน ล็อก และลบแถวเมื่อ broker ยืนยันแล้ว รวมถึงสิทธิ์ตามหัวข้อคัดกรองด้านล่าง
 - ตรวจข้อความผ่าน Kafka UI ที่ **Topics → hospital.patient.created → Messages** หลังลงทะเบียนผู้ป่วยสมมติ
 
-## Kafka ที่เชื่อมกับระบบคัดกรอง
+## Kafka สำหรับการคัดกรองและคิวแพทย์
 
-เมื่อพยาบาลส่งผู้ป่วยเข้าคิวแผนกสำเร็จ Backend บันทึกการเปลี่ยนสถานะและแถวใน `emr.opd_event_outbox` ใน transaction เดียวกัน จากนั้น worker ส่ง event `opd.triage.completed` ไปที่ topic `hospital.opd.events.v1` โดยมี `eventId`, `type`, `departmentId` และ `occurredAt`
+Backend บันทึกสถานะคิวและแถวใน `emr.opd_event_outbox` ใน transaction เดียวกัน จากนั้น worker ส่ง event เข้า topic `hospital.opd.events.v1` โดยใช้รหัสแผนกเป็น message key
+
+| Event type | ส่งเมื่อ |
+| --- | --- |
+| `opd.triage.completed` | พยาบาลคัดกรองส่งผู้ป่วยเข้าคิวพยาบาลแผนก |
+| `opd.doctor_queue.ready` | พยาบาลแผนกบันทึก Vital signs สำเร็จและผู้ป่วยเข้าคิวรอแพทย์ |
+
+ข้อความมีเฉพาะ `eventId`, `type`, `departmentId` และ `occurredAt` ระบบที่ต้องการแสดงคิวล่าสุดสามารถใช้รหัสแผนกเพื่อโหลดคิวผ่าน API ตามสิทธิ์
 
 1. ใช้บัญชี migration ที่มีสิทธิ์แก้ schema รัน `npm --prefix backend run db:migrate` ถ้าบัญชี runtime แยกจากบัญชี migration ให้สิทธิ์ `SELECT, INSERT, DELETE` และ `UPDATE (sequence)` บน `emr.opd_event_outbox` และ `USAGE` บน `emr.opd_event_outbox_sequence_seq` แก่บัญชี runtime สิทธิ์ `UPDATE (sequence)` ใช้กับการล็อกแถวของ worker
 2. เปิด Kafka และ UI ด้วย `docker compose up -d --wait kafka-ui`
 3. เปิด Terminal สำหรับ worker แล้วรัน `npm --prefix backend run kafka:outbox` Worker อ่าน `HOSPITAL_DATABASE_URL` จาก `backend/.env` เช่นเดียวกับ API และจะสร้าง topic ให้เมื่อเริ่มทำงาน
-4. เข้าหน้าพยาบาลในระบบแล้วส่งคิวคัดกรองทดสอบไปยังแผนก เปิด [Kafka UI](http://127.0.0.1:8081) แล้วเข้า **Topics → hospital.opd.events.v1 → Messages**
+4. ส่งคิวคัดกรองทดสอบไปยังแผนก แล้วบันทึก Vital signs จากบัญชีพยาบาลแผนก เปิด [Kafka UI](http://127.0.0.1:8081) แล้วเข้า **Topics → hospital.opd.events.v1 → Messages** เพื่อตรวจทั้งสอง event
 
 ถ้า Kafka หรือ worker หยุด แถวที่รอส่งจะอยู่ใน PostgreSQL เมื่อ Kafka ยืนยันว่ารับข้อความแล้ว worker จะลบแถวนั้น หาก worker หยุดหลัง Kafka รับแล้วแต่ก่อน PostgreSQL ยืนยันการลบ อาจส่งซ้ำด้วย `eventId` เดิม Consumer ที่นำ event ไปแก้ข้อมูลควรใช้ ID นี้กันการทำซ้ำ
 
