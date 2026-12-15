@@ -333,11 +333,42 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
   }
 
   return <>
-    <section className="dashboard-section patient-card">
-      <div className="section-heading"><h2>{patient.name} · HN {patient.hn}</h2><Status value={status} /></div>
+    <section className="dashboard-section patient-card consult-patient">
+      <header className="section-heading">
+        <h2>Patient information</h2>
+        <Status value={status} />
+      </header>
+      <div className="consult-identity">
+        <div>
+          <h3>{patient.name}</h3>
+          <p>{[
+            patient.gender,
+            patient.age == null ? null : `${patient.age} years`,
+            patient.dateOfBirth?.split("-").reverse().join("/"),
+          ].filter(Boolean).join(" · ") || "Demographics not recorded"}</p>
+          <p>Blood group <strong>{patient.bloodType ? patient.bloodType + (patient.rhFactor ?? "") : "Not recorded"}</strong></p>
+        </div>
+        <dl className="consult-identifiers">
+          <div><dt>HN</dt><dd>{patient.hn}</dd></div>
+          <div><dt>VN</dt><dd>{patient.visitId ?? "—"}</dd></div>
+        </dl>
+      </div>
+      <dl className="consult-contact">
+        <div><dt>National ID</dt><dd>{patient.nationalId ?? "—"}</dd></div>
+        <div><dt>Phone</dt><dd>{patient.phone ?? "—"}</dd></div>
+      </dl>
+      <div className="consult-alerts">
+        <div className="consult-allergies" data-recorded={Boolean(patient.allergies?.trim())}>
+          <h3>Allergies</h3>
+          <p>{patient.allergies?.trim() || "No allergy information recorded"}</p>
+        </div>
+        <div className="consult-allergies">
+          <h3>Chronic disease</h3>
+          <p>Chronic disease history is unavailable in this record.</p>
+        </div>
+      </div>
       <dl className="info-list">
         <div><dt>Chief complaint</dt><dd>{patient.chiefComplaint || "Not recorded"}</dd></div>
-        <div><dt>Allergies</dt><dd>{patient.allergies || "Not recorded"}</dd></div>
         {admissionId && <div><dt>Admission (AN)</dt><dd>{admissionId} · {admissionStatus === "REQUESTED" ? "Requested" : admissionStatus}</dd></div>}
       </dl>
     </section>

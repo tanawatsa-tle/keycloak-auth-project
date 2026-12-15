@@ -257,3 +257,18 @@ th { color: var(--muted); white-space: nowrap; }
 .registration-wrap .profile-form { gap: 1rem; }
 .registration-wrap .profile-form p { font-size: .92rem; }
 @media (max-width: 970px) { .profile-columns { grid-template-columns: 1fr; } }
+
+.consult-patient { display: grid; gap: 1rem; }
+.consult-patient > header { border-bottom: 1px solid var(--border); padding-bottom: .8rem; }
+.consult-identity { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .75rem 1.5rem; }
+.consult-identity h3 { margin: 0 0 .2rem; font-size: 1.45rem; overflow-wrap: anywhere; }
+.consult-identifiers, .consult-contact { display: grid; gap: .3rem; align-content: start; }
+.consult-identifiers div, .consult-contact div { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .5rem; }
+.consult-identifiers div { grid-template-columns: 2rem minmax(0, 1fr); }
+.consult-identifiers dd, .consult-contact dd { font-weight: 600; overflow-wrap: anywhere; }
+.consult-alerts { display: grid; gap: .55rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+@media (max-width: 540px) { .consult-identity { grid-template-columns: 1fr; } }
+.consult-allergies { padding: .75rem 1rem; border-inline-start: 4px solid #829791; background: #f4f7f5; border-radius: .4rem; }
+.consult-allergies[data-recorded=true] { border-color: #a52f37; background: #fff0ee; color: #78242b; }
+.consult-allergies h3 { font-size: 1rem; margin: 0 0 .2rem; }
+.consult-allergies p { color: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }

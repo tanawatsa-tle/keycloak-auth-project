@@ -1,3 +1,4 @@
+import { checkedPrivacy } from "../../services/patient-privacy.js";
 import { recordOpdEvent } from "../../opd-events.js";
 import { randomBytes } from "node:crypto";
 import { hospitalController } from "./controller.js";
@@ -17,16 +18,20 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
     }
     const [patient] = await query(`
       SELECT p.patient_id AS hn, concat_ws(' ', p.first_name_th, p.last_name_th) AS name,
+             v.visit_id AS "visitId", to_char(p.dob, 'YYYY-MM-DD') AS "dateOfBirth",
+             extract(year FROM age((CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Bangkok')::date, p.dob))::int AS age,
+             p.gender, p.blood_type AS "bloodType", p.rh_factor AS "rhFactor",
+             p.phone_cipher, p.national_id_cipher,
              p.allergies, v.chief_complaint AS "chiefComplaint", v.status,
              a.admission_id AS "admissionId", a.status AS "admissionStatus",
              (v.doctor_staff_id = $3) AS "ownVisit"
       FROM emr.visits v JOIN emr.patients p USING (patient_id)
       LEFT JOIN emr.admissions a ON a.visit_id = v.visit_id
       WHERE v.visit_id = $1 AND v.dept_id = $2 AND v.visit_type = 'OPD'
-        AND (v.status IN ('WAITING', 'IN_CONSULTATION', 'PHARMACY')
-          OR (a.admission_id IS NOT NULL AND v.doctor_staff_id = $3))
+        AND v.doctor_staff_id = $3
+        AND (v.status IN ('IN_CONSULTATION', 'PHARMACY') OR a.admission_id IS NOT NULL)
     `, [req.params.visitId, staff.dept_id, staff.staff_id]);
-    if (!patient) return res.status(404).json({ message: "This visit is outside your active department queue." });
+    if (!patient) return res.status(404).json({ message: "This visit is unavailable for your consultation." });
     recordPatientView(req.session.user, { id: patient.hn, accountId: patient.hn });
     const canRecord = patient.status === "IN_CONSULTATION" && patient.ownVisit;
     const canPrescribe = canRecord;
@@ -37,8 +42,15 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
       ORDER BY recorded_datetime DESC NULLS LAST, note_id DESC
       LIMIT 1
     `, [req.params.visitId, staff.staff_id, "OPD_NOTE"]);
+    const { hn, phone_cipher, national_id_cipher, ...details } = patient;
+    let contact = {};
+    if (phone_cipher || national_id_cipher) {
+      const keys = await checkedPrivacy(query);
+      const { phone, nationalId } = keys.present({ id: hn, phone_cipher, national_id_cipher });
+      contact = { phone, nationalId };
+    }
     res.json({
-      patient,
+      patient: { hn, ...details, ...contact },
       latestNote: latestNote ?? null,
       latestVitals: await latestVisitVitals(query, req.params.visitId),
       canRecord,
