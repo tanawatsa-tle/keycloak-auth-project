@@ -89,6 +89,8 @@ services:
         required: false
     environment:
       SESSION_SECRET: ""
+      PATIENT_AES_KEY: ""
+      PATIENT_HMAC_KEY: ""
       KEYCLOAK_CLIENT_SECRET: ""
       KEYCLOAK_PROFILE_CLIENT_SECRET: ""
       KAFKA_BROKERS: kafka:19092

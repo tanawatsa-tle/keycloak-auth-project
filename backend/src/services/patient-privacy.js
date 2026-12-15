@@ -1,8 +1,5 @@
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { maskCitizenId, maskPhone } from "./masking.js";
-
-export const localKeyPath = new URL("../../.local-private/patient-keys.json", import.meta.url);
 
 export function createPrivacy(keys) {
   const [aes, mac] = [keys.aes, keys.hmac].map(key => Buffer.from(key, "base64"));
@@ -41,9 +38,9 @@ export function createPrivacy(keys) {
 let cached;
 export function privacy() {
   if (!cached) {
-    const path = process.env.PATIENT_KEY_FILE || (process.env.NODE_ENV !== "production" && localKeyPath);
-    if (!path) throw new Error("PATIENT_KEY_FILE required");
-    cached = createPrivacy(JSON.parse(readFileSync(path, "utf8")));
+    const { PATIENT_AES_KEY: aes, PATIENT_HMAC_KEY: hmac } = process.env;
+    if (!aes || !hmac) throw new Error("Both PATIENT_AES_KEY and PATIENT_HMAC_KEY are required");
+    cached = createPrivacy({ aes, hmac });
   }
   return cached;
 }

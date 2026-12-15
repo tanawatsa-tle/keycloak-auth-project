@@ -1,21 +1,15 @@
 import "dotenv/config";
 import pg from "pg";
-import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
-import { localKeyPath, privacy, createPrivacy } from "../src/services/patient-privacy.js";
+import { privacy, createPrivacy } from "../src/services/patient-privacy.js";
 
 async function protect() {
   const target = new URL(process.env.HOSPITAL_DATABASE_URL);
-  if (process.argv.includes("--init-local")) {
-    if (process.env.NODE_ENV === "production" || process.env.PATIENT_KEY_FILE ||
-        !["localhost", "127.0.0.1", "[::1]"].includes(target.hostname)) throw new Error("Local initialization only");
-    mkdirSync(new URL(".", localKeyPath), { recursive: true, mode: 0o700 });
-    const key = () => randomBytes(32).toString("base64");
-    writeFileSync(localKeyPath, JSON.stringify({ aes: key(), hmac: key() }), { flag: "wx", mode: 0o600 });
-  }
   const current = privacy();
-  const next = process.env.NEXT_PATIENT_KEY_FILE
-    ? createPrivacy(JSON.parse(readFileSync(process.env.NEXT_PATIENT_KEY_FILE, "utf8"))) : current;
+  const { NEXT_PATIENT_AES_KEY: aes, NEXT_PATIENT_HMAC_KEY: hmac } = process.env;
+  if ((aes !== undefined || hmac !== undefined) && (!aes || !hmac)) {
+    throw new Error("Both next patient keys are required for rotation");
+  }
+  const next = aes && hmac ? createPrivacy({ aes, hmac }) : current;
   const db = new pg.Client({ connectionString: target.href });
   await db.connect();
   try {
