@@ -3,7 +3,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import keycloak from "../services/keycloak";
 import { hospital } from "../services/hospital";
 import { Dashboard, PersonalInformation, PatientPage, AdminPage, AuditPage } from "../pages/Dashboards";
-import { PharmacyPage, PharmacyHistoryPage, RegistrationPage, SettingsPage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
+import { PharmacyPage, PharmacyHistoryPage, RegistrationPage, SettingsPage, DoctorQueuePage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
 
 import PatientRegistryPage from "../pages/hospital/PatientRegistryPage";
 import NurseTriagePage from "../pages/hospital/NurseTriagePage";
@@ -41,18 +41,19 @@ function AppRoutes() {
     [pages.includes("triage"), "/nurse-triage", access?.nurseQueue === "vitals" ? "Department nurse queue" : "Nurse triage"],
     [pages.includes("patients"), "/patients", "Patient registry"],
     [pages.includes("registration"), "/opd-registration", "OPD registration"],
+    [pages.includes("consultation"), "/doctor-queue", "Queue"],
     [pages.includes("consultation"), "/doctor-consultation", "Consult"],
     [pages.includes("history"), "/patient-care-history", "Patient care history"],
     [pages.includes("pharmacy"), "/pharmacy/dispense", "Pharmacy dispensing"],
     [pages.includes("pharmacy"), "/pharmacy/history", "Dispensing history"],
     [role === "admin" || pages.includes("settings"), "/admin/settings", "Hospital settings"],
   ].filter(([allowed]) => allowed).map(([, path, label]) => [path, label]);
-  const clinicalHome = pages.includes("triage") ? "/nurse-triage" : pages.includes("consultation") ? "/doctor-consultation" : links[0]?.[0];
+  const clinicalHome = pages.includes("triage") ? "/nurse-triage" : pages.includes("consultation") ? "/doctor-queue" : links[0]?.[0];
   const destination = { patient: "/my-health", admin: "/admin/overview" }[role] ?? clinicalHome;
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={<Dashboard role={role} staffType={access?.staffType} user={user} links={links} />}>
+        <Route element={<Dashboard queueEnabled={pages.includes("consultation") || pages.includes("triage")} role={role} staffType={access?.staffType} user={user} links={links} />}>
           <Route path="/profile" element={<PersonalInformation user={user} department={access?.department} onProfileSaved={setUser} />} />
           <Route path="/my-health/profile" element={<Navigate to="/profile" replace />} />
           <Route path="/patient/profile" element={<Navigate to="/profile" replace />} />
@@ -63,8 +64,9 @@ function AppRoutes() {
           </>}
           {pages.includes("triage") && <Route path="/nurse-triage" element={<NurseTriagePage />} />}
           {pages.includes("consultation") && <>
+            <Route path="/doctor-queue" element={<DoctorQueuePage />} />
             <Route path="/doctor-consultation" element={<ConsultationPage />} />
-            <Route path="/doctor-consultation/:visitId" element={<ConsultationPage />} />
+            <Route path="/doctor-consultation/:visitId" element={<Navigate to="/doctor-consultation" replace />} />
           </>}
           {pages.includes("history") && <>
             <Route path="/patient-care-history" element={<PatientHistoryPage />} />

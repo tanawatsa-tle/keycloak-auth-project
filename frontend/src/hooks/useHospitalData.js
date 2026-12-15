@@ -3,6 +3,13 @@ import { hospital } from "../services/hospital";
 
 export default function useHospitalData(path, body) {
   const [result, setResult] = useState(null);
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (path !== "opd/consultation" && path !== "opd/consultation/queue/current") return;
+    const refresh = () => setRevision(n => n + 1);
+    window.addEventListener("opd-refresh", refresh);
+    return () => window.removeEventListener("opd-refresh", refresh);
+  }, [path]);
   useEffect(() => {
     const controller = new AbortController();
     hospital.getHospitalData(path, controller.signal, body).then((data) => {
@@ -11,7 +18,7 @@ export default function useHospitalData(path, body) {
       if (!controller.signal.aborted) setResult({ path, body, error: error.message });
     });
     return () => controller.abort();
-  }, [path, body]);
+  }, [path, body, revision]);
 
   return result?.path === path && result.body === body ? result : { loading: true };
 }

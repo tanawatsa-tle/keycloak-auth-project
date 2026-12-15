@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import useHospitalData from "../../hooks/useHospitalData";
 import { hospital } from "../../services/hospital";
 import { VitalFields } from "../../components/ConsultationVitals";
@@ -24,6 +24,26 @@ function TriageQueue({ initialQueue }) {
   const [notice, setNotice] = useState("");
   const { active, waiting, departments, stage } = queue;
   const screening = stage === "screening";
+
+  useEffect(() => {
+    if (busy) return;
+    let request;
+    function refresh() {
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      hospital.getHospitalData("triage", signal).then(data => {
+        if (!signal.aborted) setQueue(data);
+      }).catch(error => {
+        if (!signal.aborted) setError(error.message);
+      });
+    }
+    window.addEventListener("opd-refresh", refresh);
+    return () => {
+      request?.abort();
+      window.removeEventListener("opd-refresh", refresh);
+    };
+  }, [busy]);
 
   async function updateQueue(path, body, success) {
     setBusy(true);

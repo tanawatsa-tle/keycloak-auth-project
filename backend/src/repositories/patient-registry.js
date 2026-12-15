@@ -1,3 +1,4 @@
+import { recordOpdEvent } from "../opd-events.js";
 import { randomUUID } from "node:crypto";
 import { opdTriageDepartmentId } from "../constants/hospital-access.js";
 
@@ -12,6 +13,7 @@ async function createOpdVisit(db, patientId) {
     INSERT INTO emr.visits (visit_id, patient_id, visit_type, dept_id, status)
     VALUES ($1, $2, 'OPD', $3, 'TRIAGE_WAITING')
   `, [visitId, patientId, opdTriageDepartmentId]);
+  await recordOpdEvent(db, opdTriageDepartmentId, "opd.screening.ready");
   return visitId;
 }
 

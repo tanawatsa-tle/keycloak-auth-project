@@ -79,6 +79,27 @@ services:
       retries: 10
       start_period: 15s
 
+  outbox-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.outbox
+    restart: unless-stopped
+    env_file:
+      - path: ./backend/.env
+        required: false
+    environment:
+      SESSION_SECRET: ""
+      KEYCLOAK_CLIENT_SECRET: ""
+      KEYCLOAK_PROFILE_CLIENT_SECRET: ""
+      KAFKA_BROKERS: kafka:19092
+      OUTBOX_DB_HOST: postgres
+      OUTBOX_DB_PORT: "5432"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+
   kafka-ui:
     image: ghcr.io/kafbat/kafka-ui:v1.5.1
     ports:

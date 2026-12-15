@@ -1,3 +1,5 @@
+import { notificationWriter } from "./repositories/notifications.js";
+import { consumeOpd } from "./opd-events.js";
 import "reflect-metadata";
 import { createApp } from "./app.js";
 import session from "express-session";
@@ -315,6 +317,7 @@ async function startServer() {
     ];
     const app = await createApp({ controllers, frontendUrl: FRONTEND_URL, sessionMiddleware });
     await app.listen(PORT);
+    for (const kind of ["queue", "notification"]) void consumeOpd(kind, notificationWriter(hospital));
     console.log(`Backend: ${BACKEND_URL} | Swagger: ${BACKEND_URL}/docs`);
   } catch (error) {
     console.error("Failed to initialize Keycloak:", error);

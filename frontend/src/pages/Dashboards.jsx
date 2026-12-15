@@ -1,6 +1,7 @@
+import QueueUpdates from "../components/QueueUpdates";
 import { useCallback, useEffect, useState } from "react";
 import keycloak from "../services/keycloak";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { HealthRecords } from "./hospital/HospitalPages";
 import AdminUsers from "./AdminUsers";
 import Pagination from "../components/Pagination";
@@ -40,7 +41,7 @@ function Details({ rows }) {
   );
 }
 
-export function Dashboard({ role, staffType, user, links }) {
+export function Dashboard({ role, staffType, user, links, queueEnabled }) {
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState("");
   const title = titles[role] ?? "Account";
@@ -70,6 +71,7 @@ export function Dashboard({ role, staffType, user, links }) {
         <header className="topbar">
           <span>{title}</span>
           <div className="account">
+            {queueEnabled && <QueueUpdates doctor={staffType === "DOCTOR"} />}
             <strong>{user.name || user.username}</strong>
             {role && <span className="account-role">{role === "staff" ? staffType?.toLowerCase().replaceAll("_", " ") : role}</span>}
             <button disabled={refreshing} onClick={refresh}>{refreshing ? "Refreshing…" : "Refresh session"}</button>
@@ -152,7 +154,10 @@ export function AdminPage({ currentUserId }) {
   }, [hash, summary.loading]);
   return (
     <>
-      <div className="page-heading" id="overview"><h1>System overview</h1><p>Hospital accounts and wards.</p></div>
+      <div className="page-heading section-heading" id="overview">
+        <div><h1>System overview</h1><p>Hospital accounts and wards.</p></div>
+        <Link className="record-link-button" to="/admin/settings?section=Divisions">View divisions</Link>
+      </div>
       <RequestContent result={summary}>{(counts) => {
         const staffCounts = new Map(hospitalStaffTypes.map((type) => [type, 0]));
         for (const { type, total } of counts.staffByType ?? []) staffCounts.set(type, total);

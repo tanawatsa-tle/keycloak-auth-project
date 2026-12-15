@@ -37,7 +37,12 @@ const outboxes = [
 const connectionString = process.env.HOSPITAL_DATABASE_URL;
 if (!connectionString) throw new Error("Missing HOSPITAL_DATABASE_URL");
 
-const pool = new pg.Pool({ connectionString, connectionTimeoutMillis: 3000, statement_timeout: 5000 });
+const database = new URL(connectionString);
+if (process.env.OUTBOX_DB_HOST && ["localhost", "127.0.0.1", "[::1]"].includes(database.hostname)) {
+  database.hostname = process.env.OUTBOX_DB_HOST;
+  database.port = process.env.OUTBOX_DB_PORT || "5432";
+}
+const pool = new pg.Pool({ connectionString: database.href, connectionTimeoutMillis: 3000, statement_timeout: 5000 });
 pool.on("error", (error) => console.error("Outbox database connection:", error.message));
 const kafka = new Kafka({
   clientId: "hospital-outbox",

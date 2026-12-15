@@ -1,0 +1,33 @@
+.queue-toast {
+  position: fixed;
+  bottom: 1rem;
+  right: 1rem;
+  z-index: 100;
+  max-width: calc(100vw - 2rem);
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: .8rem 1rem;
+  border-radius: .8rem;
+  background: #104a49;
+  color: white;
+  box-shadow: 0 6px 24px #102a3040;
+}
+.queue-toast a { color: inherit; font-weight: 600; }
+.queue-toast button { background: transparent; color: inherit; border: 0; font-size: 1.4rem; cursor: pointer; }
+.opd-inbox { position: relative; }
+.opd-inbox button { color: var(--accent); background: white; border: none; cursor: pointer; font-size: .88rem; }
+.opd-inbox .opd-bell { display: grid; place-items: center; width: 40px; height: 40px; position: relative; border-radius: 50%; background: #edf6f1; }
+.opd-bell b { position: absolute; right: -5px; top: -4px; padding: 0 4px; min-width: 20px; line-height: 17px; font-size: .72rem; color: white; background: #b93932; border: 2px solid white; border-radius: 14px; }
+.opd-panel { position: absolute; z-index: 120; left: 0; top: calc(100% + 10px); width: 355px; max-height: min(65vh, 460px); overflow: auto; background: white; border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 12px 36px #15392f24; }
+.opd-heading { position: sticky; top: 0; background: white; display: flex; align-items: center; justify-content: space-between; padding: 14px; border-bottom: 1px solid var(--border); }
+.opd-heading button { padding: 4px; }
+.opd-heading button:disabled { color: var(--muted); cursor: default; }
+.opd-panel p { padding: 2rem 1rem; text-align: center; color: var(--muted); }
+.opd-panel .opd-item { display: grid; gap: 4px; text-align: left; border-radius: 0; width: 100%; padding: 14px 14px 14px 26px; border-bottom: 1px solid var(--border); color: #173a35; }
+.opd-item small { color: var(--muted); font-size: .8rem; font-weight: 400; }
+.opd-panel .opd-item[data-unread=true] { font-weight: 650; background: radial-gradient(circle at 13px 24px,var(--accent) 3px,transparent 4px) #eff9f4; }
+.opd-panel .opd-item:hover { background-color: #e3f2ea; }
+@media (max-width: 1050px) {
+  .opd-panel { position: fixed; inset: 15vh 4vw auto auto; width: min(92vw, 355px); }
+}

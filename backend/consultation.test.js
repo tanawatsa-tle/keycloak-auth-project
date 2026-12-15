@@ -24,13 +24,27 @@ test("Hospital controllers mount together and a doctor can save SOAP fields and 
   let visitStatus = "WAITING";
   const store = {
     staffFor: async ({ staffType }) => ({ staff_type: staffType, dept_id: 12, staff_id: 7 }),
+    query: async (sql, args) => {
+      assert.match(sql, /doctor_staff_id = \$1 AND dept_id = \$2/);
+      assert.deepEqual(args, [7, 12]);
+      return visitStatus === "IN_CONSULTATION" ? [{ visitId: "VN-01" }] : [];
+    },
     accountTransaction: async (work) => work({
       async query(sql, parameters) {
-        if (sql.includes("FROM hr.departments")) return { rows: [] };
+        if (sql.includes("INSERT INTO emr.opd_event_outbox")) {
+          assert.deepEqual(parameters.slice(1), [12, "opd.doctor.changed"]);
+          return { rowCount: 1 };
+        }
+        if (sql.includes("FROM hr.staff")) {
+          assert.match(sql, /FOR UPDATE/);
+          assert.deepEqual(parameters, [7, 12]);
+          return { rowCount: 1 };
+        }
         if (sql.includes("SELECT 1 FROM emr.visits")) return { rowCount: Number(visitStatus === "IN_CONSULTATION") };
         if (sql.includes("WITH next_visit")) {
           assert.match(sql, /ORDER BY coalesce\(opd_queue_entered_at, visit_datetime\) ASC/);
           assert.deepEqual(parameters, [12, 7]);
+          assert.match(sql, /FOR UPDATE SKIP LOCKED/);
           visitStatus = "IN_CONSULTATION";
           return { rows: [{ visitId: "VN-01" }] };
         }
@@ -98,7 +112,13 @@ test("Hospital controllers mount together and a doctor can save SOAP fields and 
       method: "POST",
       headers: { "test-staff-type": "DOCTOR" },
     });
+    const current = (staffType) => fetch(`${base}/api/hospital/opd/consultation/queue/current`, {
+      headers: { "test-staff-type": staffType },
+    });
+    assert.equal((await current("NURSE")).status, 403);
+    assert.deepEqual(await (await current("DOCTOR")).json(), { visitId: null });
     const advanced = await next();
+    assert.deepEqual(await (await current("DOCTOR")).json(), { visitId: "VN-01" });
     assert.equal(advanced.status, 201);
     assert.deepEqual(await advanced.json(), { visitId: "VN-01" });
     assert.equal((await next()).status, 409);

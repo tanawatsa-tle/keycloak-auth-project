@@ -9,7 +9,7 @@ export async function createApp({ controllers, frontendUrl, sessionMiddleware })
     controllers: controllers.map(({ controller }) => controller),
   })(AppModule);
 
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, { forceCloseConnections: true });
   app.enableCors({ origin: frontendUrl, credentials: true });
   app.use(sessionMiddleware);
   app.useGlobalFilters(new HttpErrorFilter());

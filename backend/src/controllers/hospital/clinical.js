@@ -1,3 +1,4 @@
+import { recordOpdEvent } from "../../opd-events.js";
 import { randomBytes } from "node:crypto";
 import { hospitalController } from "./controller.js";
 import { staffPages } from "../../constants/hospital-access.js";
@@ -18,7 +19,7 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
       SELECT p.patient_id AS hn, concat_ws(' ', p.first_name_th, p.last_name_th) AS name,
              p.allergies, v.chief_complaint AS "chiefComplaint", v.status,
              a.admission_id AS "admissionId", a.status AS "admissionStatus",
-             (v.doctor_staff_id IS NULL OR v.doctor_staff_id = $3) AS "ownVisit"
+             (v.doctor_staff_id = $3) AS "ownVisit"
       FROM emr.visits v JOIN emr.patients p USING (patient_id)
       LEFT JOIN emr.admissions a ON a.visit_id = v.visit_id
       WHERE v.visit_id = $1 AND v.dept_id = $2 AND v.visit_type = 'OPD'
@@ -103,7 +104,7 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
         if (existing) return { ...existing, status: visit.status };
       }
       if (visit.status !== "IN_CONSULTATION" ||
-          (visit.doctor_staff_id !== null && visit.doctor_staff_id !== staff.staff_id)) {
+          visit.doctor_staff_id !== staff.staff_id) {
         return { code: 409, message: "This visit is no longer available for editing." };
       }
 
@@ -172,6 +173,7 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
         UPDATE emr.visits SET status = $2, doctor_staff_id = COALESCE(doctor_staff_id, $3)
         WHERE visit_id = $1
       `, [visit.visit_id, status, staff.staff_id]);
+      if (status !== "IN_CONSULTATION") await recordOpdEvent(client, staff.dept_id, "opd.doctor.changed");
       return { status, savedNote, savedVitals, ...admission };
     });
     if (result.code) return res.status(result.code).json({ message: result.message });

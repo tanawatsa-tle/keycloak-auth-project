@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { recordOpdEvent } from "../../opd-events.js";
 import { opdDivisionId, opdTriageDepartmentId } from "../../constants/hospital-access.js";
 import { hospitalController } from "./controller.js";
 import { insertVisitVitals, parseVitals } from "../../repositories/consultation-vitals.js";
@@ -9,13 +9,6 @@ const triageDestinations = `
   SELECT dept_id AS id, dept_name AS name FROM hr.departments
   WHERE parent_id = $1 AND dept_id <> $2
 `;
-
-function recordOpdEvent(client, departmentId, type) {
-  return client.query(
-    "INSERT INTO emr.opd_event_outbox (event_id, department_id, event_type) VALUES ($1, $2, $3)",
-    [randomUUID(), departmentId, type],
-  );
-}
 
 export function triageController({ query, staffFor, accountTransaction }, requireAuth) {
   const routes = hospitalController("Nurse triage", requireAuth);
@@ -77,6 +70,7 @@ export function triageController({ query, staffFor, accountTransaction }, requir
         FROM next_visit n WHERE v.visit_id = n.visit_id
         RETURNING v.visit_id AS "visitId"
       `, [nurse.staff_id, nurse.dept_id, queue.waiting, queue.active]);
+      if (next) await recordOpdEvent(client, nurse.dept_id, "opd.nurse.changed");
       return next ?? { message: "No patients are waiting in this queue." };
     });
     if (result.message) return res.status(409).json(result);

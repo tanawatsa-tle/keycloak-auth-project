@@ -1,7 +1,10 @@
+import { notificationRoutes } from "../../repositories/notifications.js";
+import { staffChannel, subscribe } from "../../opd-events.js";
 import { hospitalController } from "./controller.js";
 import { opdDivisionId, opdTriageDepartmentId, staffPages } from "../../constants/hospital-access.js";
 
-export function accessController({ staffFor }, requireAuth) {
+export function accessController(store, requireAuth) {
+  const { staffFor } = store;
   const routes = hospitalController("Hospital access", requireAuth);
 
   routes.get("/access", async (req, res) => {
@@ -16,5 +19,23 @@ export function accessController({ staffFor }, requireAuth) {
       department: staff?.dept_name ?? null });
   });
 
+  routes.get("/opd/events", async (req, res) => {
+    const channel = staffChannel(await staffFor(req.session.user));
+    if (!channel) return res.status(403).json({ message: "OPD staff only." });
+    if (res.destroyed) return;
+    res.set({ "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
+    res.write("retry: 1500\n\n");
+    const unsubscribe = subscribe(channel, kind => res.write("data: " + kind + "\n\n"));
+    const heartbeat = setInterval(() => res.write(": ping\n\n"), 15000);
+    // Recheck staff assignment and session on each reconnect.
+    const expiry = setTimeout(() => res.end(), Math.min(60000, req.session.accessTokenExpiresAt - Date.now()));
+    res.once("close", () => {
+      unsubscribe();
+      clearInterval(heartbeat);
+      clearTimeout(expiry);
+    });
+  });
+
+  notificationRoutes(routes, store, staffChannel);
   return routes;
 }

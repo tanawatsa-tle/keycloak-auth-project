@@ -304,6 +304,12 @@ export function adminController({
         "SELECT staff_id, staff_type, dept_id FROM hr.staff WHERE keycloak_user_id = $1 FOR UPDATE", [id],
       );
       if (!staff) throw accountError("This account is not linked to a staff record.", 409);
+      if (staff.staff_type === "DOCTOR" && staff.dept_id !== departmentId) {
+        const { rowCount } = await db.query(
+          "SELECT 1 FROM emr.visits WHERE doctor_staff_id = $1 AND visit_type = 'OPD' AND status = 'IN_CONSULTATION'", [staff.staff_id],
+        );
+        if (rowCount) throw accountError("Finish the doctor's current consultation before changing departments.", 409);
+      }
       if (staff.staff_type === "NURSE" && staff.dept_id !== departmentId) {
         const { rowCount } = await db.query(
           "SELECT 1 FROM emr.visits WHERE triage_nurse_staff_id = $1 AND status IN ('IN_TRIAGE', 'IN_VITALS')", [staff.staff_id],

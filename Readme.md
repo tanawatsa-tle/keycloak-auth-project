@@ -154,10 +154,10 @@ npm run db:migrate
 npm run dev
 ```
 
-เปิด Terminal อีกหน้าต่างจาก root ของ repo สำหรับ worker ที่ส่ง event ผู้ป่วยไป Kafka
+หลังตั้งค่า backend/.env และ migrate แล้ว เปิด Worker จาก root ครั้งแรกดังนี้ ครั้งต่อไป docker compose up -d จะเปิด Worker ด้วย ส่วน Consumer ทั้งสองเริ่มพร้อม Backend
 
 ```sh
-npm --prefix backend run kafka:outbox
+docker compose up -d --build outbox-worker
 ```
 
 ```sh
@@ -243,7 +243,8 @@ Backend อ่าน client สำหรับ Login ได้หนึ่งต
 | `/patients` | เจ้าหน้าที่ทะเบียนลงทะเบียน ค้นหา ดู และแก้ไขข้อมูลผู้ป่วยข้ามแผนก |
 | `/opd-registration` | เจ้าหน้าที่ทะเบียนค้นหาคิว OPD ทุกแผนก ส่วนพยาบาลค้นคิวแผนกตนเองได้ด้วย HN เลขบัตรประชาชน หรือชื่อ |
 | `/nurse-triage` | พยาบาลคัดกรอง OPD กรอก Subject แล้วส่งเข้าคิวแผนก พยาบาลแผนกเรียกคิวของตน บันทึก Vital signs และส่งให้แพทย์ |
-| `/doctor-consultation` | ดูคิว OPD ของแผนก แพทย์เรียกคิวและบันทึก SOAP หรือสั่งยาเมื่อเคสอยู่ระหว่างตรวจ |
+| `/doctor-queue` | ดูคิว OPD ของแผนกและเรียกคนถัดไป แพทย์แต่ละคนตรวจพร้อมกันได้คนละหนึ่งเคส |
+| `/doctor-consultation` | เปิดเคสที่แพทย์ผู้ล็อกอินกำลังตรวจโดยอัตโนมัติ บันทึก SOAP หรือสั่งยา |
 | `/patient-care-history` | แพทย์และพยาบาลดูเฉพาะการตรวจ Completed ตามขอบเขตสิทธิ์ |
 | `/pharmacy/dispense` | เภสัชกรตรวจคิวและยืนยันจ่ายยากลับบ้านทั้งใบสั่ง |
 | `/pharmacy/history` | เภสัชกรดูประวัติยา ผู้จ่าย และเวลาจ่าย |
