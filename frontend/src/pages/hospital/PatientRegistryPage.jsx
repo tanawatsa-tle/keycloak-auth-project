@@ -12,7 +12,14 @@ const fields = [
 
 export default function PatientRegistryPage() {
   const [patients, setPatients] = useState(null);
+  const [formVersion, setFormVersion] = useState(0);
   const [editor, setEditor] = useState(null);
+  const [revealed, setRevealed] = useState(null);
+  useEffect(() => {
+    if (!revealed) return;
+    const timer = setTimeout(() => setRevealed(null), 30000);
+    return () => clearTimeout(timer);
+  }, [revealed]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
@@ -23,6 +30,7 @@ export default function PatientRegistryPage() {
   }, [editor]);
 
   async function run(work) {
+    setRevealed(null);
     setBusy(true);
     setError("");
     setStatus("");
@@ -47,17 +55,25 @@ export default function PatientRegistryPage() {
 
   function open(id) {
     return run(async () => {
-      const { patient } = await hospital.getHospitalData(`patients/${encodeURIComponent(id)}`);
-      setEditor(patient);
+      const { patient, canReveal } = await hospital.getHospitalData(`patients/${encodeURIComponent(id)}`);
+      setEditor({ ...patient, canReveal });
     });
   }
 
   function save(event) {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
+    if (editor.id) {
+      for (const name of ["nationalId", "phone"]) {
+        if (values["clear-" + name]) values[name] = "";
+        else if (!values[name].trim()) delete values[name];
+        delete values["clear-" + name];
+      }
+    }
     return run(async () => {
-      const { patient, visitId } = await hospital.savePatient(editor.id, values);
-      setEditor(patient);
+      const { patient, visitId, canReveal } = await hospital.savePatient(editor.id, values);
+      setFormVersion(version => version + 1);
+      setEditor({ ...patient, canReveal });
       setPatients((results) => results?.map((result) => result.id === patient.id ? {
         id: patient.id, firstName: patient.firstName, lastName: patient.lastName,
       } : result) ?? null);
@@ -83,6 +99,7 @@ export default function PatientRegistryPage() {
         <button type="button" className="record-link-button" disabled={busy} onClick={() => {
           setError("");
           setStatus("");
+          setRevealed(null);
           setEditor({});
         }}>Register patient</button>
       </div>
@@ -103,15 +120,28 @@ export default function PatientRegistryPage() {
     </section>
     {editor && <section className="dashboard-section">
       <h2 ref={editorHeading} tabIndex={-1}>{editor.id ? `Patient details · HN ${editor.id}` : "Register patient"}</h2>
-      <form key={editor.id ?? "new"} className="profile-form" onSubmit={save}>
+      {editor.canReveal && <div>
+        <button type="button" disabled={busy} onClick={() => revealed ? setRevealed(null) : run(async () => {
+          setRevealed(await hospital.getHospitalData(`patients/${encodeURIComponent(editor.id)}/reveal`, undefined, "{}"));
+        })}>{revealed ? "Hide identifiers" : "Show identifiers for 30 seconds"}</button>
+        {revealed && <p>National ID: {revealed.nationalId || "—"} · Phone: {revealed.phone || "—"}</p>}
+      </div>}
+      {editor.id && <p>Leave phone and national ID blank to keep the saved values.</p>}
+      <form key={`${editor.id ?? "new"}-${formVersion}`} className="profile-form" onSubmit={save}>
         {fields.map(({ label, ...field }) => <label key={field.name}>
           {label}
-          <input {...field} autoComplete="off" defaultValue={editor[field.name] ?? ""} readOnly={busy} />
+          {editor.id && ["phone", "nationalId"].includes(field.name) ?
+            <input {...field} autoComplete="off" placeholder={editor[field.name] || "Not recorded"} readOnly={busy} /> :
+            <input {...field} autoComplete="off" defaultValue={editor[field.name] ?? ""} readOnly={busy} />}
+        </label>)}
+        {editor.id && ["phone", "nationalId"].map(name => editor[name] && <label key={name}>
+          <input type="checkbox" name={"clear-" + name} disabled={busy} /> Remove saved {name === "phone" ? "phone" : "national ID"}
         </label>)}
         <div className="section-heading">
           <button className="record-link-button" disabled={busy}>{editor.id ? "Save changes" : "Register and queue for triage"}</button>
           {editor.id && <button type="button" className="record-link-button" disabled={busy} onClick={queue}>Send to OPD triage</button>}
           <button type="button" className="record-link-button" disabled={busy} onClick={() => {
+            setRevealed(null);
             setEditor(null);
             setError("");
             setStatus("");

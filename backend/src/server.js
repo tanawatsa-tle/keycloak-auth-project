@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { notificationWriter } from "./repositories/notifications.js";
 import { consumeOpd } from "./opd-events.js";
 import "reflect-metadata";
@@ -40,6 +41,15 @@ const BACKEND_URL =
 const FRONTEND_URL =
   process.env.FRONTEND_URL || "http://localhost:5173";
 
+const tlsEnabled = new URL(BACKEND_URL).protocol === "https:";
+if (process.env.NODE_ENV === "production" && (!tlsEnabled || !FRONTEND_URL.startsWith("https://") || !KEYCLOAK_ISSUER?.startsWith("https://"))) {
+  throw new Error("Production requires HTTPS for the API, frontend and Keycloak.");
+}
+const httpsOptions = tlsEnabled ? {
+  key: readFileSync(process.env.TLS_KEY_FILE),
+  cert: readFileSync(process.env.TLS_CERT_FILE),
+} : undefined;
+
 // OpenID Connect configuration
 let oidcConfig;
 let profileOidcConfig;
@@ -68,7 +78,7 @@ const sessionMiddleware = session({
   saveUninitialized: false,
   cookie: {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: tlsEnabled,
     sameSite: "lax",
     maxAge: 60 * 60 * 1000,
   },
@@ -315,7 +325,7 @@ async function startServer() {
         pharmacyController, settingsController, patientController, patientRegistryController].map((factory) => factory(hospital, requireAuth)),
       his,
     ];
-    const app = await createApp({ controllers, frontendUrl: FRONTEND_URL, sessionMiddleware });
+    const app = await createApp({ controllers, frontendUrl: FRONTEND_URL, sessionMiddleware, httpsOptions });
     await app.listen(PORT);
     for (const kind of ["queue", "notification"]) void consumeOpd(kind, notificationWriter(hospital));
     console.log(`Backend: ${BACKEND_URL} | Swagger: ${BACKEND_URL}/docs`);

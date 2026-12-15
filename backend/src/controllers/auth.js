@@ -148,7 +148,7 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
     });
     res.clearCookie("keycloak.sid", {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: BACKEND_URL.startsWith("https://"),
       sameSite: "lax",
     });
     res.redirect(idToken ? keycloakLogoutUrl(idToken) : `${BACKEND_URL}/auth/login`);

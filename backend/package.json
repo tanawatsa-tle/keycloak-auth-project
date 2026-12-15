@@ -13,7 +13,9 @@
     "db:migrate": "prisma migrate deploy",
     "db:migrate:dev": "prisma migrate dev",
     "db:status": "prisma migrate status",
-    "db:baseline": "prisma migrate resolve --applied 0_hospital_baseline"
+    "db:baseline": "prisma migrate resolve --applied 0_hospital_baseline",
+    "db:seed": "prisma db seed",
+    "db:protect": "node scripts/protect-patients.js"
   },
   "keywords": [],
   "author": "",

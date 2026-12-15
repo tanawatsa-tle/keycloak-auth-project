@@ -105,6 +105,10 @@ model patient_event_outbox {
 }
 
 model patients {
+  national_id_cipher String?
+  national_id_hmac String? @unique
+  phone_cipher String?
+  passport_cipher String?
   patient_id       String       @id @db.VarChar(20)
   keycloak_user_id String?      @unique @db.Uuid
   national_id      String?      @unique @db.VarChar(13)
@@ -258,6 +262,7 @@ model departments {
 }
 
 model staff {
+  phone_cipher String?
   notifications opd_notifications[]
   staff_id                                                                              Int                          @id @default(autoincrement())
   keycloak_user_id                                                                      String?                      @unique @db.Uuid
@@ -463,5 +468,22 @@ model opd_notifications {
 
   @@id([staff_id, event_id])
   @@index([staff_id, department_id, occurred_at(sort: Desc), event_id(sort: Desc)], map: "opd_notifications_inbox")
+  @@schema("emr")
+}
+
+model privacy_key {
+  singleton Boolean @id @default(true)
+  fingerprint String
+  @@schema("emr")
+}
+
+model registry_audit {
+  id BigInt @id @default(autoincrement())
+  occurred_at DateTime @default(now()) @db.Timestamptz(6)
+  actor String
+  staff_role String?
+  action String
+  patient_ref String?
+  outcome String
   @@schema("emr")
 }

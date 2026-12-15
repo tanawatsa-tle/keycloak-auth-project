@@ -1,3 +1,4 @@
+import { searchTerms } from "../../services/patient-privacy.js";
 import { recordOpdEvent } from "../../opd-events.js";
 import { hospitalController } from "./controller.js";
 import { staffPages } from "../../constants/hospital-access.js";
@@ -78,18 +79,18 @@ export function opdQueueController({ query, staffFor, accountTransaction }, requ
       return res.status(403).json({ message: "You do not have access to this OPD workspace." });
     }
     const search = page === "registration" && typeof req.body?.search === "string" ? req.body.search.trim().slice(0, 200) : "";
-    const hn = search.match(/^HN(?:\s*:\s*|\s+)(\S{1,20})$/i)?.[1] ?? search;
+    const [text, hn, hash] = await searchTerms(query, search);
     const globalRegistration = page === "registration" && staffPages.patients.includes(staff.staff_type);
     const rows = await query(`${VISITS}
       WHERE v.visit_type = 'OPD' AND ($4 OR v.dept_id = $1)
         AND (v.status IN ('WAITING', 'IN_CONSULTATION', 'PHARMACY')
              OR ($3 = 'registration' AND v.status IN ('TRIAGE_WAITING', 'IN_TRIAGE', 'VITALS_WAITING', 'IN_VITALS')))
-        AND ($2 = '' OR (upper(p.patient_id) = upper($5) OR p.national_id = $2
+        AND ($2 = '' OR (upper(p.patient_id) = upper($5) OR p.national_id_hmac = $7
              OR strpos(lower(concat_ws(' ', p.first_name_th, p.last_name_th)), lower($2)) > 0))
       ORDER BY CASE WHEN $3 = 'consultation' THEN v.status = 'WAITING' END DESC,
                CASE WHEN $3 = 'consultation' THEN coalesce(v.opd_queue_entered_at, v.visit_datetime) END ASC NULLS LAST,
                CASE WHEN $3 = 'registration' THEN v.visit_datetime END DESC, v.visit_id
-    `, [staff.dept_id, search, page, globalRegistration, hn, staff.staff_id]);
+    `, [staff.dept_id, text, page, globalRegistration, hn, staff.staff_id, hash]);
     if (page === "registration") return res.json({ rows, canAdvance: false });
     const activeVisitId = rows.find(row => row.mine)?.["Visit (VN)"] ?? null;
     res.json({ rows, activeVisitId, canAdvance: !activeVisitId && rows.some(row => row.Status === "WAITING") });

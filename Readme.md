@@ -174,6 +174,52 @@ Backend ใช้ NestJS บน Express adapter เพื่อรองรั�
 
 สำหรับ API ที่ใช้ session ให้เข้าสู่ระบบผ่านหน้าแอป แล้วเปิด Swagger บน hostname เดียวกับที่ใช้ Login เพื่อให้เบราว์เซอร์ส่งคุกกี้ `keycloak.sid` ส่วน HIS API ใช้ปุ่ม **Authorize** เพื่อใส่ Keycloak access token แบบ Bearer
 
+## การป้องกันข้อมูลทะเบียน
+
+- เก็บเลขบัตร เบอร์ผู้ป่วย เลขหนังสือเดินทาง และเบอร์บุคลากรด้วย AES-256-GCM ผูก ciphertext กับรหัสเจ้าของและชื่อฟิลด์ ค้นหาเลขบัตรด้วย HMAC-SHA-256 แยกกุญแจจาก AES ชื่อ วันเกิด และเวชระเบียนยังไม่ได้เข้ารหัสระดับฟิลด์
+- หยุดการเขียนระหว่างย้าย ใช้บัญชีเจ้าของ schema รัน `npm run db:migrate` ใน backend แล้วรัน `npm run db:protect` ก่อนเปิด API การย้ายล็อกตาราง ตรวจการถอดกลับ และล้างช่อง plaintext ใน transaction เดียว ประวัติสำรองและ WAL เดิมอาจยังมีค่าเก่า
+- เครื่องพัฒนาใหม่ที่ยังไม่มีกุญแจใช้ `npm run db:protect -- --init-local` ครั้งแรกเท่านั้น สำรอง `backend/.local-private/patient-keys.json` แยกจาก Git และฐานข้อมูล ห้ามสร้างกุญแจใหม่ทับกุญแจเก่า ใช้กุญแจคนละชุดสำหรับแต่ละฐาน
+- Production ต้องตั้ง `PATIENT_KEY_FILE` เป็นไฟล์จาก Secret Manager รูปแบบ JSON มี aes และ hmac เป็น Base64 ของค่าสุ่มอิสระอย่างละ 32 ไบต์ เมื่อต้องหมุนกุญแจ ให้หยุด API สำรองข้อมูลและกุญแจเดิม ตั้ง NEXT_PATIENT_KEY_FILE เฉพาะตอนรัน db:protect จากนั้นสลับ PATIENT_KEY_FILE ไปยังชุดใหม่และรันตรวจซ้ำก่อนเปิด API
+- ต้องให้บัญชี API อ่าน emr.privacy_key และ INSERT ใน emr.registry_audit พร้อม USAGE บน sequence โดย migration ให้สิทธิ์นี้กับ mcp_reader ถ้ามีอยู่ การอ่านทะเบียนปิดบังเลขบัตรและเบอร์โทร ผู้มี ROLE_REGISTRAR เปิดค่าเต็มผ่าน POST /api/hospital/patients/:id/reveal ได้ หน้าเว็บซ่อนกลับใน 30 วินาที การบันทึกที่ละฟิลด์ไว้จะเก็บค่าเดิม ส่วนค่าว่างลบค่าเดิม
+- สำหรับ HTTPS ตั้ง BACKEND_URL, FRONTEND_URL และ KEYCLOAK_ISSUER เป็น https พร้อม TLS_KEY_FILE และ TLS_CERT_FILE ที่ API ตั้ง VITE_BACKEND_URL ตอน build หากเว็บแยก origin และปรับ callback ใน Keycloak ให้ตรงกัน โหมด production บังคับ HTTPS ส่วนค่าเริ่มต้น local ยังใช้ HTTP
+- เติมเฉพาะช่องว่างในฐานจำลองที่ผ่าน db:protect ด้วย `node scripts/mock-contacts.js --local-missing-only` จาก backend ใช้เฉพาะเครื่องพัฒนาเท่านั้น ไม่มีการส่งข้อความออก
+
+## Synthetic seed
+
+ใช้ข้อมูลสมมติจาก [Prisma Seed](backend/prisma/seed.js) สำหรับฐานแยกในเครื่องเท่านั้น ห้ามใช้สำเนาฐานจริงหรือรัน `database/scripts/reset-local.mjs` เพื่อเตรียม Seed นี้
+
+| NODE_ENV และ SEED_ENV | ฐาน PostgreSQL | ผู้ป่วย | ทีมแพทย์และพยาบาล |
+|---|---|---:|---:|
+| development | hospital_seed_development | 12 | 2 |
+| test | hospital_seed_test | 4 | 1 |
+| demo | hospital_seed_demo | 24 | 3 |
+
+สร้างฐานเปล่าเฉพาะครั้งแรกจาก root ของโปรเจกต์ หากมีฐานทดสอบนี้แล้วให้ข้ามคำสั่ง createdb
+
+```sh
+docker compose up -d --wait postgres
+docker compose exec -T postgres createdb -U admin hospital_seed_test
+cd backend
+npm ci
+```
+
+ตั้ง `SEED_DATABASE_URL` ใน shell ด้วย URL ของบัญชี local ที่มีสิทธิ์สร้าง schema เช่น `postgresql://USER:PASSWORD@127.0.0.1:5434/hospital_seed_test` ผ่านตัวจัดการ Secret ห้ามเก็บรหัสจริงใน Git หรือใส่ในคำสั่งที่ถูกบันทึกใน history ใช้เฉพาะ localhost, 127.0.0.1 หรือ [::1] โดยไม่มี query string และตรวจชื่อฐานก่อน migrate
+
+```sh
+(
+  export NODE_ENV=test SEED_ENV=test SEED_CONFIRM=synthetic-only
+  HOSPITAL_DATABASE_URL="${SEED_DATABASE_URL:?Set SEED_DATABASE_URL first}" npm run db:migrate
+  npm run db:seed
+  SEED_INTEGRATION=1 node --test seed-integration.test.js
+)
+```
+
+- Seed ใช้เฉพาะ `SEED_DATABASE_URL` ไม่มี fallback ไปฐานหลัก ตั้ง `SEED_PATIENTS` 1–500 และ `SEED_TEAMS` 1–20 ได้ก่อนรัน ค่าเริ่มต้นต่างกันตามตาราง แต่ละทีมมีแพทย์ พยาบาล วอร์ด ห้อง และเตียง มีพยาบาลคัดกรอง เจ้าหน้าที่ทะเบียนและเภสัชกรร่วมกัน
+- ผู้ป่วยแต่ละรายมีประวัติการตรวจ สัญญาณชีพ คำสั่งยาจำลอง และคิว OPD อีกหนึ่งรายการ สลับขั้นคัดกรอง วัดสัญญาณชีพ และรอแพทย์ ไม่สร้างเลขบัตรหรือเบอร์โทรจริง ไม่มีการส่ง SMS, Email, Kafka หรือเขียน Outbox
+- ระบบล็อกการ Seed ต่อฐานและเขียน SQL ใน transaction เดียว การรันซ้ำค่าเดิมคง ID และสถานะคิว ไม่ล้างตาราง การลดจำนวนไม่ลบข้อมูลเดิม ใช้ฐานว่างเมื่อเปลี่ยนโครงสร้างทีม การทดสอบ integration ใช้เฉพาะฐาน test ที่ยังไม่ได้แก้ข้อมูลผ่านแอป
+- `backend/prisma/generated/hospital-seed-<profile>.json` เป็นไฟล์ realm จำลองสำหรับ Keycloak ที่แยกจากระบบหลัก UUID ตรงกับข้อมูลในฐาน ใช้โดเมน example.test ไม่มีรหัสผ่าน ปิด realm และผู้ใช้ไว้ ไม่มีการ import อัตโนมัติ การรัน Seed ไม่เพิ่มบัญชีใน realm ที่กำลังใช้งาน
+- [Masking utility](backend/src/services/masking.js) รองรับเลขบัตร 13 หลัก เบอร์โทร 10 หลัก และอีเมล คืน null เมื่อรูปแบบไม่ถูกต้อง การปิดบังบางส่วนไม่รับประกันว่าข้อมูลจะระบุตัวบุคคลไม่ได้
+
 ## Prisma migrations สำหรับ PostgreSQL
 
 ตั้ง `HOSPITAL_DATABASE_URL` ใน `backend/.env` ให้ชี้ไปยัง PostgreSQL ของโรงพยาบาล Prisma จัดการ schema ทั้งห้า ส่วน backend ใช้คำสั่ง SQL และ transaction ผ่าน `pg` ตามเดิม
