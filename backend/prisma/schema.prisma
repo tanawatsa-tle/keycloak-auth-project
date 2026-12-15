@@ -487,3 +487,11 @@ model registry_audit {
   outcome String
   @@schema("emr")
 }
+
+model portal_profiles {
+  subject String @id
+  phone_cipher String
+  birth_date_cipher String
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@schema("emr")
+}

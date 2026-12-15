@@ -40,6 +40,10 @@ const keycloak = {
     return data.user ?? data;
   },
 
+  getProfile() {
+    return request("/api/me/profile", { cache: "no-store" });
+  },
+
   async saveProfile(profile) {
     const response = await sessionFetch("/api/me/profile", {
       method: "PUT",

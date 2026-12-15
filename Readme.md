@@ -76,7 +76,10 @@ flowchart TD
     Register -->|"Sign up with Microsoft"| MicrosoftRegister["/auth/register/microsoft เปิดหน้าเลือกบัญชี"]
     MicrosoftRegister --> Callback
     Callback --> Verify["แลก authorization code และตรวจ state, nonce, PKCE"]
-    Verify --> Intent{"registering เป็น true?"}
+    Verify --> Pending{"บัญชีทั่วไปยังไม่มีข้อมูลสมัครเพิ่มเติม?"}
+    Pending -->|"ใช่"| Complete["/register/complete กรอกเบอร์มือถือและวันเกิด"]
+    Complete --> End
+    Pending -->|"ไม่ใช่"| Intent{"registering เป็น true?"}
     Intent -->|"ใช่"| End["จบเซสชัน Keycloak ที่เกิดจากการสมัคร"]
     Intent -->|"ไม่ใช่"| Save["สร้างเซสชันแอปแล้ว redirect ไป /"]
     Save --> Portal
@@ -349,7 +352,13 @@ Login และ Refresh session ติดต่อ Keycloak เพื่อร�
 
 หน้าพอร์ทัล อ่านชื่อ นามสกุล และอีเมลจาก token ที่ Keycloak ออกให้แอป โดยใช้ ID token เป็นหลักและ Access token เป็นค่าสำรอง ถ้าไม่มีค่าในทั้งสอง token หน้าพอร์ทัล จะแสดง `—`
 
-**Department** ใน Profile อ่านจาก `hr.staff.dept_id` ที่เชื่อมกับ `hr.departments.dept_id` ชื่อแผนกมาจาก `GET /api/hospital/access` ซึ่งเป็นสังกัดเดียวกับที่ใช้กำหนดคิว OPD
+### โปรไฟล์และการสมัครบัญชี
+
+บัญชีทั่วไปที่ยังไม่มีข้อมูลเพิ่มเติมจะต้องกรอกวันเกิดและเบอร์มือถือไทย (06, 08, 09 หรือ +66) หลังผ่าน Keycloak ทั้งการสมัครด้วยฟอร์มและผู้ให้บริการภายนอก เซสชันชั่วคราวมีอายุ 15 นาทีและไม่ให้เข้า API ของโรงพยาบาล เมื่อบันทึกแล้วต้องลงชื่อเข้าใช้อีกครั้ง ผู้ดูแล บุคลากร และบัญชีที่มี HN อยู่แล้วไม่ต้องกรอกซ้ำ
+
+ก่อนใช้ให้รัน migration และ db:protect ตามคู่มือด้านบน ตาราง emr.portal_profiles ผูกกับ subject จาก Keycloak เก็บวันเกิดและเบอร์โทรแบบเข้ารหัส โดยไม่สร้าง HN หรือเชื่อมผู้ป่วยจากข้อมูลสมัครเอง การหมุนกุญแจด้วย db:protect ครอบคลุมตารางนี้ด้วย
+
+หน้า Profile ใช้ GET /api/me/profile โหลดข้อมูลตามบัญชีและสิทธิ์ปัจจุบัน บุคลากรเห็นรหัส ตำแหน่ง ฝ่าย แผนก เบอร์โทรที่ปิดบัง และเลขใบอนุญาตถ้ามี ผู้ป่วยเห็นทะเบียนที่ตรงทั้ง HN และบัญชีเท่านั้น เลขบัตรและโทรศัพท์ถูกปิดบังที่ Backend การแก้ไขชื่อผู้ใช้และชื่อบัญชีไม่มีผลกับเวชระเบียนหรือข้อมูล HR
 
 **สถานะการแมป `userType`** Compose เปิด Identity Brokering API V2 แล้ว ส่วนการอ่าน `userType` จาก Graph และ assign `entra-member` หรือ `entra-guest` ยังเป็นงานที่จะเพิ่มใน backend [คู่มือ Identity Brokering API V2](https://www.keycloak.org/docs/26.8.2/server_development/#_identity_broker_token_retrieval)
 
@@ -391,6 +400,6 @@ docker compose config --quiet
 ```
 
 1. ใช้หน้าต่างไม่ระบุตัวตนทดสอบเปิดแอป ล็อกอิน และ Logout ตรวจว่ากลับไปหน้า Login ของ Keycloak
-2. สมัครบัญชีทดสอบผ่านฟอร์ม, Google และ Microsoft แล้วตรวจว่ากลับหน้า Login ก่อนเข้าสู่ระบบเอง สำหรับ Microsoft ให้ตรวจว่ามีหน้าเลือกบัญชีและโปรไฟล์บนหน้า Patient ตรงกับข้อมูลที่ Keycloak ส่งมา
+2. สมัครบัญชีทดสอบผ่านฟอร์ม, Google และ Microsoft กรอกข้อมูลขั้นที่สองแล้วตรวจว่ากลับหน้า Login ก่อนเข้าสู่ระบบเอง สำหรับ Microsoft ให้ตรวจว่ามีหน้าเลือกบัญชีและโปรไฟล์บนหน้า Patient ตรงกับข้อมูลที่ Keycloak ส่งมา
 3. ล็อกอินด้วยบัญชี Patient แก้โปรไฟล์ แล้วออกและเข้าใหม่เพื่อตรวจว่าค่าคงอยู่ ตรวจว่า API จัดการผู้ใช้ตอบ `403` สำหรับบัญชีนี้
 4. ล็อกอินด้วยบัญชีที่มี Realm Role `admin` ตรวจรายการ เพิ่มบัญชีทดสอบ และลบบัญชีทดสอบที่เพิ่งสร้าง และตรวจ Audit log

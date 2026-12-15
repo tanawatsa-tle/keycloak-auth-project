@@ -1,3 +1,4 @@
+import { accountProfile } from "./repositories/account-profile.js";
 import { readFileSync } from "node:fs";
 import { notificationWriter } from "./repositories/notifications.js";
 import { consumeOpd } from "./opd-events.js";
@@ -132,6 +133,7 @@ async function applyTokens(session, tokens, claims = {}) {
     firstName: claim("given_name") ?? session.user?.firstName,
     lastName: claim("family_name") ?? session.user?.lastName,
     email: claim("email") ?? session.user?.email,
+    emailVerified: claim("email_verified") ?? session.user?.emailVerified ?? false,
     department: claim("department") ?? null,
     roles: realmRoles,
     realmRoles: [...new Set(portalRoles)],
@@ -308,12 +310,13 @@ async function startServer() {
       }
     }
 
+    const accounts = accountProfile(hospital);
     const controllers = [
       healthController(),
-      authController({
+      authController({ accounts,
         requireAuth, saveSession, applyTokens, userForResponse, keycloakLogoutUrl, oidcConfig, BACKEND_URL, FRONTEND_URL,
       }),
-      profileController({
+      profileController({ accounts,
         requireAuth, userForResponse, readAccessTokenClaims, profileOidcConfig, keycloakUsers, saveSession,
       }),
       careController({ requireAuth, dashboardRole, hospital }),

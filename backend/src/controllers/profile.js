@@ -1,6 +1,6 @@
 import { defineController } from "../http/controller.js";
 
-export function profileController({ requireAuth, userForResponse, readAccessTokenClaims, profileOidcConfig, keycloakUsers, saveSession }) {
+export function profileController({ accounts, requireAuth, userForResponse, readAccessTokenClaims, profileOidcConfig, keycloakUsers, saveSession }) {
   const profile = defineController("Profile");
 
   profile.get("/api/me", requireAuth, (req, res) => {
@@ -9,6 +9,11 @@ export function profileController({ requireAuth, userForResponse, readAccessToke
       authenticated: true,
       user: userForResponse(req.session.user),
     });
+  });
+
+  profile.get("/api/me/profile", requireAuth, async (req, res) => {
+    res.set("Cache-Control", "no-store");
+    res.json(await accounts.read(req.session.user));
   });
 
   profile.get("/api/me/access-token", requireAuth, (req, res) => {
@@ -25,8 +30,8 @@ export function profileController({ requireAuth, userForResponse, readAccessToke
     const { username, firstName, lastName } = req.body ?? {};
     if (
       typeof username !== "string" || !username.trim() || username.trim().length > 255 ||
-      typeof firstName !== "string" || firstName.trim().length > 100 ||
-      typeof lastName !== "string" || lastName.trim().length > 100
+      typeof firstName !== "string" || !firstName.trim() || firstName.trim().length > 100 ||
+      typeof lastName !== "string" || !lastName.trim() || lastName.trim().length > 100
     ) {
       return res.status(400).json({ message: "Enter a username and names of up to 100 characters." });
     }

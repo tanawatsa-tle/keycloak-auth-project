@@ -87,7 +87,10 @@ export function Dashboard({ role, staffType, user, links, queueEnabled }) {
   );
 }
 
-export function PersonalInformation({ user, department, onProfileSaved }) {
+export function PersonalInformation({ user, onProfileSaved }) {
+  const details = useRequest(keycloak.getProfile);
+  const role = details.data?.staff?.role || user.dashboardRole || "Account";
+  const initials = [user.firstName, user.lastName].map(name => name?.[0]).join("") || user.username?.[0];
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -110,9 +113,15 @@ export function PersonalInformation({ user, department, onProfileSaved }) {
   }
 
   return (
-    <section className="dashboard-section" id="profile">
+    <div id="profile">
+      <header className="profile-banner">
+        <span className="profile-avatar" aria-hidden="true">{initials}</span>
+        <div><p>{role.toLowerCase().replaceAll("_", " ")} · Profile</p><h1>{user.name || user.username}</h1></div>
+      </header>
+      <div className="profile-columns">
+      <section className="dashboard-section">
       <div className="section-heading">
-        <h1>Profile</h1>
+        <h2>Account details</h2>
         {!editing && <button onClick={() => { setSaved(false); setEditing(true); }}>Edit profile</button>}
       </div>
       {saved && <p role="status">Profile saved.</p>}
@@ -120,8 +129,8 @@ export function PersonalInformation({ user, department, onProfileSaved }) {
         <form className="profile-form" onSubmit={save}>
           {error && <p className="dashboard-error" role="alert">{error}</p>}
           <label>Username<input name="username" autoComplete="username" defaultValue={user.username} maxLength={255} required /></label>
-          <label>First name<input name="firstName" autoComplete="given-name" defaultValue={user.firstName} maxLength={100} /></label>
-          <label>Last name<input name="lastName" autoComplete="family-name" defaultValue={user.lastName} maxLength={100} /></label>
+          <label>First name<input name="firstName" autoComplete="given-name" defaultValue={user.firstName} maxLength={100} required /></label>
+          <label>Last name<input name="lastName" autoComplete="family-name" defaultValue={user.lastName} maxLength={100} required /></label>
           <div className="profile-actions">
             <button className="primary-button" disabled={saving}>{saving ? "Saving…" : "Save profile"}</button>
             <button type="button" disabled={saving} onClick={() => { setError(""); setEditing(false); }}>Cancel</button>
@@ -129,12 +138,42 @@ export function PersonalInformation({ user, department, onProfileSaved }) {
         </form>
       ) : <Details rows={[
         ["First name", user.firstName], ["Last name", user.lastName], ["Username", user.username],
-        ["Email", user.email], ["Department", department],
+        ["Email", user.email], ["Email verification", user.emailVerified ? "Verified" : "Not verified"],
       ]} />}
       {!editing && <div className="profile-actions">
         <button type="button" onClick={keycloak.changePassword}>Change password</button>
       </div>}
-    </section>
+      </section>
+      <div className="profile-records">
+        <RequestContent result={details}>{({ contact, patient, staff }) => <>
+          {contact && <section className="dashboard-section">
+            <h2>Registration details</h2>
+            <Details rows={[["Mobile", contact.phone], ["Date of birth", contact.dob]]} />
+          </section>}
+          {staff && <section className="dashboard-section">
+            <h2>Staff record</h2>
+            <Details rows={[
+              ["Staff ID", staff.id], ["Registered name", staff.name], ["Position", staff.role.replaceAll("_", " ")],
+              ["Division", staff.division], ["Department", staff.department], ["Phone", staff.phone],
+              ...(staff.license ? [["License number", staff.license]] : []),
+            ]} />
+          </section>}
+          {patient && <section className="dashboard-section">
+            <h2>Patient record</h2>
+            <Details rows={[
+              ["Hospital number (HN)", patient.hn], ["Registered name", patient.name],
+              ["Date of birth", patient.dob], ["Gender", patient.gender], ["Blood group", patient.bloodGroup],
+              ["National ID", patient.nationalId], ["Phone", patient.phone],
+            ]} />
+          </section>}
+          {!patient && !staff && <section className="dashboard-section">
+            <h2>Hospital records</h2><p>No hospital record is linked to this account.</p>
+          </section>}
+          <p className="profile-help">To correct hospital details, contact {staff ? "HR" : "the registration desk"}. Editing your account does not change hospital records.</p>
+        </>}</RequestContent>
+      </div>
+      </div>
+    </div>
   );
 }
 

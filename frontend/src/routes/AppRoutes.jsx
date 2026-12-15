@@ -54,7 +54,7 @@ function AppRoutes() {
     <BrowserRouter>
       <Routes>
         <Route element={<Dashboard queueEnabled={pages.includes("consultation") || pages.includes("triage")} role={role} staffType={access?.staffType} user={user} links={links} />}>
-          <Route path="/profile" element={<PersonalInformation user={user} department={access?.department} onProfileSaved={setUser} />} />
+          <Route path="/profile" element={<PersonalInformation user={user} onProfileSaved={setUser} />} />
           <Route path="/my-health/profile" element={<Navigate to="/profile" replace />} />
           <Route path="/patient/profile" element={<Navigate to="/profile" replace />} />
           {role === "patient" && <>

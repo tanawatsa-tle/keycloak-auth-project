@@ -1,7 +1,8 @@
+import { normalizePhone, validBirthDate } from "../repositories/account-profile.js";
 import { defineController } from "../http/controller.js";
 import * as oidc from "openid-client";
 
-export function authController({ requireAuth, saveSession, applyTokens, userForResponse, keycloakLogoutUrl, oidcConfig, BACKEND_URL, FRONTEND_URL }) {
+export function authController({ accounts, requireAuth, saveSession, applyTokens, userForResponse, keycloakLogoutUrl, oidcConfig, BACKEND_URL, FRONTEND_URL }) {
   const auth = defineController("Auth");
 
   async function startAuthorization(req, res, passwordUserId = null) {
@@ -113,11 +114,22 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
       });
     });
 
+    // Do not grant a portal session until the additional registration fields are complete.
+    const verified = {};
+    await applyTokens(verified, tokens, claims);
+    if (await accounts.needsRegistration(verified.user)) {
+      req.session.pendingRegistration = { subject: verified.user.id, username: verified.user.username,
+        expires: Date.now() + 15 * 60 * 1000 };
+      req.session.idToken = tokens.id_token;
+      await saveSession(req);
+      return res.redirect(new URL("/register/complete", FRONTEND_URL).href);
+    }
+
     if (registering) {
       return res.redirect(keycloakLogoutUrl(tokens.id_token));
     }
 
-    await applyTokens(req.session, tokens, claims);
+    Object.assign(req.session, verified);
 
     await saveSession(req);
 
@@ -125,6 +137,30 @@ export function authController({ requireAuth, saveSession, applyTokens, userForR
 
     // Let React open the dashboard for the signed-in role.
     res.redirect(passwordUserId ? profileUrl : FRONTEND_URL);
+  });
+
+  function requirePending(req, res, next) {
+    res.set("Cache-Control", "no-store");
+    if (!(req.session.pendingRegistration?.expires > Date.now())) {
+      return res.status(401).json({ message: "Please sign in again to continue registration." });
+    }
+    next();
+  }
+
+  auth.get("/auth/registration", requirePending, (req, res) => {
+    res.json({ username: req.session.pendingRegistration.username });
+  });
+
+  auth.post("/auth/registration", requirePending, async (req, res) => {
+    if (!req.is("application/json")) return res.status(415).json({ message: "JSON required." });
+    const phone = normalizePhone(req.body?.phone);
+    if (!phone || !validBirthDate(req.body?.dob)) {
+      return res.status(400).json({ message: "Enter a valid Thai mobile number and date of birth." });
+    }
+    await accounts.register(req.session.pendingRegistration.subject, phone, req.body.dob);
+    delete req.session.pendingRegistration;
+    await saveSession(req);
+    res.json({ complete: true });
   });
 
   auth.post("/auth/refresh", async (req, res) => {

@@ -20,7 +20,7 @@ async function protect() {
   await db.connect();
   try {
     await db.query("BEGIN");
-    await db.query("LOCK TABLE hr.staff, emr.patients IN ACCESS EXCLUSIVE MODE");
+    await db.query("LOCK TABLE hr.staff, emr.patients, emr.portal_profiles IN ACCESS EXCLUSIVE MODE");
     const { rows: [key] } = await db.query("SELECT fingerprint FROM emr.privacy_key");
     if (key && key.fingerprint !== current.fingerprint) throw new Error("Key mismatch");
     const { rows } = await db.query(`
@@ -62,11 +62,20 @@ async function protect() {
       await db.query("UPDATE hr.staff SET phone_cipher=$2, phone_number=NULL WHERE staff_id=$1", [row.staff_id, cipher]);
       changed++;
     }
+    const { rows: profiles } = await db.query("SELECT subject,phone_cipher,birth_date_cipher FROM emr.portal_profiles");
+    for (const row of profiles) {
+      const phone = current.open(row.subject, "portalPhone", row.phone_cipher);
+      const dob = current.open(row.subject, "portalDob", row.birth_date_cipher);
+      if (current === next) continue;
+      await db.query("UPDATE emr.portal_profiles SET phone_cipher=$2,birth_date_cipher=$3 WHERE subject=$1",
+        [row.subject, next.seal(row.subject, "portalPhone", phone), next.seal(row.subject, "portalDob", dob)]);
+      changed++;
+    }
     await db.query("ALTER TABLE hr.staff VALIDATE CONSTRAINT staff_no_plain_phone");
     await db.query("ALTER TABLE emr.patients VALIDATE CONSTRAINT patient_no_plain_identifiers");
     await db.query("INSERT INTO emr.privacy_key(fingerprint) VALUES ($1) ON CONFLICT(singleton) DO UPDATE SET fingerprint=excluded.fingerprint", [next.fingerprint]);
     await db.query("COMMIT");
-    console.log("Verified records:", rows.length + staff.length, "updated:", changed);
+    console.log("Verified records:", rows.length + staff.length + profiles.length, "updated:", changed);
   } catch (error) {
     await db.query("ROLLBACK");
     throw error;
