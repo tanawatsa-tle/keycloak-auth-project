@@ -464,7 +464,7 @@ export function PatientHistoryPage() {
         <section className="dashboard-section patient-card">
           <h2>{patient.name}</h2><p>HN {patient.hn}</p>
         </section>
-        <RecordSections sections={sections} label="Patient history categories" />
+        {Object.entries(sections).map(([title, rows]) => <DataTable key={title} title={title} rows={rows} />)}
       </> : <HistoryPatients patients={patients} />}
     </HospitalResult>
   </>;
