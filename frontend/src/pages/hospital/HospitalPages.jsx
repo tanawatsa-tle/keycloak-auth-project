@@ -501,6 +501,31 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
   </>;
 }
 
+function PatientHistorySection({ title, rows }) {
+  const columns = title === "Treatment notes"
+    ? [...sectionColumns[title], ...treatmentNoteFields]
+    : sectionColumns[title];
+
+  return <section className="dashboard-section">
+    <div className="section-heading">
+      <div>
+        <h2>{title}</h2>
+        {rows.length > 0 && <p>{rows.length} {rows.length === 1 ? "record" : "records"}</p>}
+      </div>
+    </div>
+    {rows.length ? <PagedList rows={rows} label={`${title} pages`}>{(page) =>
+      <ul className="patient-history-records">{page.map((row, index) => <li className="ward-group" key={index}>
+        <dl className="clinical-fields saved-note">
+          {columns.map((column) => <div key={column}>
+            <dt>{title === "Diagnoses" && column === "Code" ? "ICD-Code" : column}</dt>
+            <dd><Cell column={column} value={row[column]} /></dd>
+          </div>)}
+        </dl>
+      </li>)}</ul>
+    }</PagedList> : <p className="hospital-empty">No records to display.</p>}
+  </section>;
+}
+
 export function PatientHistoryPage() {
   const { patientId } = useParams();
   return <>
@@ -511,7 +536,7 @@ export function PatientHistoryPage() {
         <section className="dashboard-section patient-card">
           <h2>{patient.name}</h2><p>HN {patient.hn}</p>
         </section>
-        {Object.entries(sections).map(([title, rows]) => <DataTable key={title} title={title} rows={rows} />)}
+        {Object.entries(sections).map(([title, rows]) => <PatientHistorySection key={title} title={title} rows={rows} />)}
       </> : <HistoryPatients patients={patients} />}
     </HospitalResult>
   </>;

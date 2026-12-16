@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import keycloak from "../services/keycloak";
 import { hospital } from "../services/hospital";
+import HomePage from "../pages/HomePage";
 import { Dashboard, PersonalInformation, PatientPage, AdminPage, AuditPage } from "../pages/Dashboards";
 import { PharmacyPage, PharmacyHistoryPage, RegistrationPage, SettingsPage, DoctorQueuePage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
 
@@ -35,7 +36,7 @@ function AppRoutes() {
   }, []);
 
   if (error) return <p className="session-message" role="alert">{error}</p>;
-  if (signedOut) return <AppointmentSignIn login={keycloak.login} />;
+  if (signedOut) return window.location.pathname === "/" ? <HomePage /> : <AppointmentSignIn login={keycloak.login} />;
   if (!user) return <p className="session-message" role="status">Loading your account…</p>;
 
   const role = user.dashboardRole ?? (access?.staffType ? "staff" : null);
