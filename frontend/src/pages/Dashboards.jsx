@@ -9,7 +9,12 @@ import "../styles/App.css";
 
 const titles = { patient: "Patient portal", doctor: "Clinical workspace", nurse: "Clinical workspace", staff: "Staff workspace", admin: "Administration" };
 const sections = {
-  patient: [["/my-health", "Treatment history"]],
+  patient: [
+    ["/appointments", "หน้าหลักนัดหมาย"],
+    ["/appointments/verify", "จองนัดหมายใหม่"],
+    ["/appointments/history", "ประวัตินัดหมาย / ใบนัด"],
+    ["/my-health", "ประวัติการรักษา"],
+  ],
   admin: [["/admin/overview", "Overview"], ["/admin/audit", "Audit log"]],
 };
 
@@ -59,12 +64,12 @@ export function Dashboard({ role, staffType, user, links, queueEnabled }) {
   }
 
   return (
-    <div className="dashboard">
+    <div className={role === "patient" ? "dashboard dashboard--patient" : "dashboard"}>
       <aside className="sidebar">
         <div className="brand"><span aria-hidden="true">+</span> Everwell</div>
         <nav aria-label={title}>
           {[...(sections[role] ?? []), ...links].map(([path, label]) => <NavLink end to={path} key={path}>{label}</NavLink>)}
-          <NavLink end to="/profile">Profile</NavLink>
+          <NavLink end to="/profile">{role === "patient" ? "ข้อมูลส่วนตัว" : "Profile"}</NavLink>
         </nav>
       </aside>
       <div className="dashboard-body">

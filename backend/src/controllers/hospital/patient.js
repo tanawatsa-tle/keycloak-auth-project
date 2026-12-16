@@ -57,10 +57,11 @@ export function patientController({ query, patientFor }, requireAuth) {
         GROUP BY w.ward_id, w.ward_name ORDER BY min(t.check_in_time), w.ward_id
       `),
       scoped(`
-        SELECT d.icd10_code AS "Code", coalesce(nullif(i.description_en, ''), i.description_th) AS "Diagnosis",
-               d.diag_type AS "Type", d.diagnosed_datetime AS "Recorded"
+        SELECT d.icd10_code AS "Code", coalesce(d.diagnosis_text, nullif(i.description_en, ''), i.description_th) AS "Diagnosis",
+               d.diag_type AS "Type",
+               d.diagnosed_datetime AT TIME ZONE current_setting('TimeZone') AS "Recorded"
         FROM patient_visit v JOIN emr.visit_diagnoses d USING (visit_id)
-        JOIN master.icd10 i ON i.code = d.icd10_code
+        LEFT JOIN master.icd10 i ON i.code = d.icd10_code
         ORDER BY d.diagnosed_datetime DESC NULLS LAST, d.diag_id
       `),
       scoped(`

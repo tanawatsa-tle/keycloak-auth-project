@@ -105,6 +105,7 @@ model patient_event_outbox {
 }
 
 model patients {
+  appointments appointments[]
   national_id_cipher String?
   national_id_hmac String? @unique
   phone_cipher String?
@@ -143,19 +144,21 @@ model visit_diagnoses {
   diag_id               Int         @id @default(autoincrement())
   visit_id              String      @db.VarChar(20)
   admission_id          String?     @db.VarChar(20)
-  icd10_code            String      @db.VarChar(10)
+  icd10_code            String?     @db.VarChar(10)
+  diagnosis_text        String?     @db.VarChar(2000)
   diag_type             String?     @default("PRIMARY") @db.VarChar(20)
   diagnosed_by_staff_id Int
   diagnosed_datetime    DateTime?   @default(now()) @db.Timestamp(6)
   admissions            admissions? @relation(fields: [admission_id], references: [admission_id], onDelete: NoAction, onUpdate: NoAction)
   staff                 staff       @relation(fields: [diagnosed_by_staff_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
-  icd10                 icd10       @relation(fields: [icd10_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
+  icd10                 icd10?      @relation(fields: [icd10_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
   visits                visits      @relation(fields: [visit_id], references: [visit_id], onDelete: NoAction, onUpdate: NoAction)
 
   @@schema("emr")
 }
 
 model visits {
+  appointment     appointments?
   visit_id        String            @id @db.VarChar(20)
   patient_id      String            @db.VarChar(20)
   visit_type      String            @db.VarChar(20)
@@ -249,6 +252,7 @@ model divisions {
 }
 
 model departments {
+  appointments appointments[]
   dept_id   Int      @id @default(autoincrement())
   dept_name String   @db.VarChar(100)
   parent_id Int
@@ -262,6 +266,8 @@ model departments {
 }
 
 model staff {
+  opd_appointment_priority_used Boolean @default(false)
+  appointments appointments[]
   phone_cipher String?
   notifications opd_notifications[]
   staff_id                                                                              Int                          @id @default(autoincrement())
@@ -493,5 +499,37 @@ model portal_profiles {
   phone_cipher String
   birth_date_cipher String
   created_at DateTime @default(now()) @db.Timestamptz(6)
+  @@schema("emr")
+}
+
+model appointments {
+  id        String   @id @db.Uuid
+  ticket    String   @unique @db.VarChar(16)
+  patient_id String  @db.VarChar(20)
+  dept_id   Int
+  doctor_id Int
+  starts_at DateTime @db.Timestamptz(6)
+  symptoms  String   @db.VarChar(500)
+  coverage  String   @db.VarChar(20)
+  status    String   @default("booked") @db.VarChar(20)
+  version   Int      @default(1)
+  visit_id  String? @unique @db.VarChar(20)
+  visit     visits? @relation(fields: [visit_id], references: [visit_id], onDelete: NoAction, onUpdate: NoAction)
+  patient   patients @relation(fields: [patient_id], references: [patient_id], onDelete: NoAction, onUpdate: NoAction)
+  department departments @relation(fields: [dept_id], references: [dept_id], onDelete: NoAction, onUpdate: NoAction)
+  doctor    staff @relation(fields: [doctor_id], references: [staff_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([starts_at, dept_id], map: "appointment_calendar")
+  @@index([patient_id, starts_at], map: "appointment_patient_history")
+  @@schema("emr")
+}
+
+model appointment_event_outbox {
+  sequence      BigInt   @id @default(autoincrement())
+  event_id      String   @unique @db.Uuid
+  appointment_id String  @db.Uuid
+  event_type    String   @db.VarChar(20)
+  occurred_at   DateTime @default(now()) @db.Timestamptz(6)
+
   @@schema("emr")
 }

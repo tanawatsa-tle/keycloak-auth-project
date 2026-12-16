@@ -251,10 +251,28 @@ th { color: var(--muted); white-space: nowrap; }
 .profile-columns { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
 .profile-help { color: var(--muted); font-size: .92rem; }
 #profile .profile-actions { margin-top: 1rem; }
-.registration-wrap { max-width: 33rem; margin: 7vh auto; padding: 1rem; }
-.registration-wrap .dashboard-section { padding: clamp(1.2rem, 4vw, 2rem); }
+.registration-wrap {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.registration-wrap .dashboard-section {
+  background: #fff;
+  padding: clamp(1.2rem, 4vw, 2rem);
+}
 .registration-wrap .profile-caption { margin: 2rem 0 .4rem; }
-.registration-wrap .profile-form { gap: 1rem; }
+.registration-wrap .profile-form {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.registration-wrap .profile-form,
+.dashboard--patient .profile-form { max-width: none; }
+.registration-wrap .profile-form > :not(label) { grid-column: 1 / -1; }
+
+@media (max-width: 540px) {
+  .registration-wrap .profile-form { grid-template-columns: minmax(0, 1fr); }
+}
 .registration-wrap .profile-form p { font-size: .92rem; }
 @media (max-width: 970px) { .profile-columns { grid-template-columns: 1fr; } }
 

@@ -16,10 +16,12 @@ test("concurrent doctor calls claim one distinct FIFO visit per free doctor", {
   await pool.query("CREATE SCHEMA " + schema);
   try {
     await run(`
-      CREATE TABLE hr.staff(staff_id int PRIMARY KEY, dept_id int, staff_type text, is_active boolean);
-      INSERT INTO hr.staff SELECT id, 102, 'DOCTOR', true FROM generate_series(1,5) id;
+      CREATE TABLE hr.staff(staff_id int PRIMARY KEY, dept_id int, staff_type text, is_active boolean,
+        opd_appointment_priority_used boolean DEFAULT false);
+      INSERT INTO hr.staff SELECT id, 102, 'DOCTOR', true, false FROM generate_series(1,5) id;
       CREATE TABLE emr.visits(visit_id text PRIMARY KEY, dept_id int, doctor_staff_id int,
         visit_type text, status text, opd_queue_entered_at timestamp, visit_datetime timestamp);
+      CREATE TABLE emr.appointments(visit_id text UNIQUE, doctor_id int, starts_at timestamptz);
       CREATE TABLE emr.opd_event_outbox(event_id uuid,department_id int,event_type text);
       INSERT INTO emr.visits SELECT id::text,102,NULL,'OPD','WAITING',now()+id*interval '1 minute',now()
         FROM generate_series(1,4) id;

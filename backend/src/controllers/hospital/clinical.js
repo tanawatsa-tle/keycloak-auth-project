@@ -11,6 +11,27 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
   const routes = hospitalController("Doctor and nurse", requireAuth);
   const noteColumns = 'subjective, objective, assessment, plan, recorded_datetime AS "recordedAt"';
 
+  routes.get("/icd10", async (req, res) => {
+    const staff = await staffFor(req.session.user);
+    if (!staffPages.consultation.includes(staff?.staff_type)) {
+      return res.status(403).json({ message: "Consultation access is required." });
+    }
+    const { search = "" } = req.query;
+    if (typeof search !== "string" || search.length > 100 || search.includes("\u0000")) {
+      return res.status(400).json({ message: "Enter an ICD-10 search of up to 100 characters." });
+    }
+    const codes = await query(`
+      SELECT code, description_th AS "descriptionTh", description_en AS "descriptionEn"
+      FROM master.icd10
+      WHERE strpos(lower(code), lower($1)) > 0
+        OR strpos(lower(description_th), lower($1)) > 0
+        OR strpos(lower(description_en), lower($1)) > 0
+      ORDER BY CASE WHEN upper(code) = upper($1) THEN 0 ELSE 1 END, code
+      LIMIT 30
+    `, [search.trim()]);
+    res.json({ codes });
+  });
+
   routes.get("/opd/consultation/:visitId", async (req, res) => {
     const staff = await staffFor(req.session.user);
     if (!staffPages.consultation.includes(staff?.staff_type)) {
@@ -53,6 +74,14 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
       patient: { hn, ...details, ...contact },
       latestNote: latestNote ?? null,
       latestVitals: await latestVisitVitals(query, req.params.visitId),
+      diagnoses: await query(`
+        SELECT d.diag_id AS id, d.icd10_code AS code,
+               coalesce(d.diagnosis_text, i.description_th, i.description_en) AS text,
+               d.diagnosed_datetime AT TIME ZONE current_setting('TimeZone') AS "recordedAt"
+        FROM emr.visit_diagnoses d LEFT JOIN master.icd10 i ON i.code = d.icd10_code
+        WHERE d.visit_id = $1
+        ORDER BY d.diagnosed_datetime DESC NULLS LAST, d.diag_id DESC
+      `, [req.params.visitId]),
       canRecord,
       canPrescribe,
     });
@@ -65,7 +94,7 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
     }
     if (!req.is("application/json")) return res.status(415).json({ message: "A JSON request is required." });
     const body = req.body ?? {};
-    const { note = {}, vitals = {}, orderItems = body.medications ?? [], finish = false, admit = false } = body;
+    const { note = {}, vitals = {}, diagnosis = "", icd10Code = "", orderItems = body.medications ?? [], finish = false, admit = false } = body;
     const itemType = body.itemType ?? (body.orderType === "IN_HOSPITAL" ? "LAB" : "MED");
     const isLab = itemType === "LAB";
     const isMed = itemType === "MED";
@@ -77,13 +106,21 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
       return res.status(400).json({ message: "Check the consultation fields and order items." });
     }
 
+    if (typeof diagnosis !== "string" || diagnosis.length > 2000 || diagnosis.includes("\u0000")) {
+      return res.status(400).json({ message: "Enter a diagnosis of up to 2,000 characters." });
+    }
+    const diagnosisText = diagnosis.trim();
+    if (typeof icd10Code !== "string" || icd10Code.trim().length > 10 || icd10Code.includes("\u0000")) {
+      return res.status(400).json({ message: "Choose a valid ICD-10 code." });
+    }
+    const diagnosisCode = icd10Code.trim() || null;
     const vitalValues = parseVitals(vitals);
     if (!vitalValues) return res.status(400).json({ message: "Check the vital signs and use the precision shown in the form." });
     const hasVitals = vitalValues.some((value) => value !== null);
     const noteValues = fields.map((field) => note[field]?.trim() || null);
     const hasNote = noteValues.some(Boolean);
-    if (!hasNote && !hasVitals && !orderItems.length && !finish && !admit) {
-      return res.status(400).json({ message: "Enter a note, record vital signs, or add an order item before saving." });
+    if (!hasNote && !hasVitals && !diagnosisText && !diagnosisCode && !orderItems.length && !finish && !admit) {
+      return res.status(400).json({ message: "Enter a note, vital signs, a diagnosis, an ICD-10 code, or an order item before saving." });
     }
     const invalidItem = orderItems.some((item) => {
       if (!item || typeof item.name !== "string" || !item.name.trim() || item.name.trim().length > 200) return true;
@@ -118,6 +155,26 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
       if (visit.status !== "IN_CONSULTATION" ||
           visit.doctor_staff_id !== staff.staff_id) {
         return { code: 409, message: "This visit is no longer available for editing." };
+      }
+
+      let savedDiagnosis;
+      if (diagnosisText || diagnosisCode) {
+        let catalogText;
+        if (diagnosisCode) {
+          const { rows: [entry] } = await client.query(`
+            SELECT coalesce(description_th, description_en) AS text
+            FROM master.icd10 WHERE code = $1
+          `, [diagnosisCode]);
+          if (!entry) return { code: 400, message: "Choose a valid ICD-10 code." };
+          catalogText = entry.text;
+        }
+        const { rows } = await client.query(`
+          INSERT INTO emr.visit_diagnoses (visit_id, diagnosis_text, icd10_code, diag_type, diagnosed_by_staff_id)
+          VALUES ($1, $2, $3, NULL, $4)
+          RETURNING diag_id AS id, icd10_code AS code, diagnosis_text AS text,
+                    diagnosed_datetime AT TIME ZONE current_setting('TimeZone') AS "recordedAt"
+        `, [visit.visit_id, diagnosisText || null, diagnosisCode, staff.staff_id]);
+        savedDiagnosis = { ...rows[0], text: rows[0].text ?? catalogText };
       }
 
       let savedNote;
@@ -186,7 +243,7 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
         WHERE visit_id = $1
       `, [visit.visit_id, status, staff.staff_id]);
       if (status !== "IN_CONSULTATION") await recordOpdEvent(client, staff.dept_id, "opd.doctor.changed");
-      return { status, savedNote, savedVitals, ...admission };
+      return { status, savedNote, savedVitals, savedDiagnosis, ...admission };
     });
     if (result.code) return res.status(result.code).json({ message: result.message });
     res.json(result);
@@ -262,9 +319,10 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
               FROM history h JOIN emr.vital_signs v USING (visit_id)
               ORDER BY v.recorded_datetime DESC NULLS LAST, v.vital_id DESC`),
       scoped(`SELECT d.visit_id AS "Visit (VN)", d.icd10_code AS "Code",
-                     coalesce(i.description_th, i.description_en) AS "Diagnosis", d.diagnosed_datetime AS "Recorded"
+                     coalesce(d.diagnosis_text, i.description_th, i.description_en) AS "Diagnosis",
+                     d.diagnosed_datetime AT TIME ZONE current_setting('TimeZone') AS "Recorded"
               FROM history h JOIN emr.visit_diagnoses d USING (visit_id)
-              JOIN master.icd10 i ON i.code = d.icd10_code
+              LEFT JOIN master.icd10 i ON i.code = d.icd10_code
               ORDER BY d.diagnosed_datetime DESC NULLS LAST, d.diag_id DESC`),
       scoped(`SELECT o.visit_id AS "Visit (VN)", i.item_name AS "Test", l.result_value AS "Result",
                      o.order_datetime AS "Ordered"

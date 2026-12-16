@@ -1,3 +1,4 @@
+import { appointmentStaff, canCheckInAppointment } from "../appointments.js";
 import { notificationRoutes } from "../../repositories/notifications.js";
 import { staffChannel, subscribe } from "../../opd-events.js";
 import { hospitalController } from "./controller.js";
@@ -12,9 +13,10 @@ export function accessController(store, requireAuth) {
     const staff = await staffFor(user);
     const pages = Object.keys(staffPages).filter((page) =>
       staffPages[page].includes(staff?.staff_type) && (page !== "triage" || staff.division_id === opdDivisionId));
+    if (user.isAdmin || appointmentStaff.includes(staff?.staff_type)) pages.push("appointments");
     if (user.isAdmin && !pages.includes("settings")) pages.push("settings");
     if (user.realmRoles?.includes("patient")) pages.push("health");
-    res.json({ pages, staffType: staff?.staff_type ?? null,
+    res.json({ pages, appointmentCheckIn: canCheckInAppointment(staff), staffType: staff?.staff_type ?? null,
       nurseQueue: pages.includes("triage") ? (staff.dept_id === opdTriageDepartmentId ? "screening" : "vitals") : null,
       department: staff?.dept_name ?? null });
   });

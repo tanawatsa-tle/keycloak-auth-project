@@ -60,7 +60,7 @@ const sectionColumns = {
   Rooms: ["Ward", "Room", "Type", "Beds", "Daily rate"],
   Diagnoses: ["Visit (VN)", "Code", "Diagnosis", "Recorded"],
 };
-const dateColumns = new Set(["Visit time", "Ordered", "Scheduled", "Given", "Recorded", "Dispensed"]);
+const dateColumns = new Set(["Visit time", "Appointment time", "Ordered", "Scheduled", "Given", "Recorded", "Dispensed"]);
 const dateFormat = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeStyle: "short",
@@ -180,25 +180,25 @@ function OpdQueue({ page }) {
       </form>
     </section>}
     <HospitalResult path={`opd/${page}`} body={JSON.stringify({ search })}>
-      {({ rows, canAdvance, activeVisitId }) => <>
-        {!registration && <NextQueue canAdvance={canAdvance} activeVisitId={activeVisitId} />}
-        <DataTable title="Department queue" rows={rows} columns={visitColumns} filterStatus
+      {({ rows, canAdvance, canInsertAppointment, activeVisitId }) => <>
+        {!registration && <NextQueue canAdvance={canAdvance} canInsertAppointment={canInsertAppointment} activeVisitId={activeVisitId} />}
+        <DataTable title="Department queue" rows={rows} columns={registration ? visitColumns : [...visitColumns, "Appointment time"]} filterStatus
           empty={search ? "No matching visits in this queue." : "No active OPD visits in this queue."} />
       </>}
     </HospitalResult>
   </>;
 }
 
-function NextQueue({ canAdvance, activeVisitId }) {
+function NextQueue({ canAdvance, canInsertAppointment, activeVisitId }) {
   const navigate = useNavigate();
   const [advancing, setAdvancing] = useState(false);
   const [error, setError] = useState("");
-  async function advance() {
-    if (advancing || !canAdvance) return;
+  async function advance(priority = false) {
+    if (advancing || !(priority ? canInsertAppointment : canAdvance)) return;
     setAdvancing(true);
     setError("");
     try {
-      await hospital.getHospitalData("opd/consultation/queue/next", undefined, "{}");
+      await hospital.getHospitalData("opd/consultation/queue/next", undefined, JSON.stringify({ priority }));
       navigate("/doctor-consultation");
     } catch (error) {
       setError(error.message);
@@ -211,9 +211,11 @@ function NextQueue({ canAdvance, activeVisitId }) {
     {activeVisitId ? <p>You are seeing visit {activeVisitId}. <Link to="/doctor-consultation">Resume consultation</Link></p> :
       error ? <p className="dashboard-error" role="alert">{error}</p> :
       <p>{canAdvance ? "Call the next waiting patient." : "No waiting visits."}</p>}
-    <button type="button" className="primary-button next-queue-button" disabled={advancing || !canAdvance} onClick={advance}>
+    <button type="button" className="primary-button next-queue-button" disabled={advancing || !canAdvance} onClick={() => advance()}>
       {advancing ? "Opening next visit…" : "Next queue"}
     </button>
+    {canInsertAppointment && <button type="button" className="primary-button next-queue-button"
+      disabled={advancing} onClick={() => advance(true)}>แทรกคิวนัดที่ถึงเวลา</button>}
   </section>;
 }
 
@@ -244,9 +246,37 @@ const mockMedications = {
   TAKE_HOME: ["Amoxicillin capsule", "Cetirizine tablet", "Ibuprofen tablet", "Omeprazole capsule", "Paracetamol tablet"],
 };
 
-function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, latestVitals }) {
+function Icd10Field({ selected, onChange }) {
+  const [search, setSearch] = useState("");
+  const { data, loading, error } = useHospitalData(`icd10?search=${encodeURIComponent(search.trim())}`);
+  const matches = data?.codes ?? [];
+  const options = selected && !matches.some(({ code }) => code === selected.code) ? [selected, ...matches] : matches;
+
+  return <>
+    <label>Search ICD-10
+      <input type="search" value={search} onChange={(event) => setSearch(event.target.value)}
+        placeholder="Code or diagnosis name" maxLength={100} />
+    </label>
+    <label>ICD-10 code
+      <select value={selected?.code ?? ""} onChange={(event) => {
+        onChange(options.find(({ code }) => code === event.target.value) ?? null);
+      }}>
+        <option value="">No ICD-10 code</option>
+        {options.map(({ code, descriptionTh, descriptionEn }) =>
+          <option value={code} key={code}>{code} · {descriptionTh || descriptionEn}</option>)}
+      </select>
+    </label>
+    {loading && <p role="status">Loading ICD-10 codes…</p>}
+    {error && <p className="dashboard-error" role="alert">{error}</p>}
+    {data && matches.length === 0 && <p role="status">No matching ICD-10 codes.</p>}
+  </>;
+}
+
+function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, latestVitals, diagnoses = [] }) {
   const [savedNote, setSavedNote] = useState(latestNote);
   const [savedVitals, setSavedVitals] = useState(latestVitals);
+  const [savedDiagnoses, setSavedDiagnoses] = useState(diagnoses);
+  const [selectedIcd10, setSelectedIcd10] = useState(null);
   const [editingVitals, setEditingVitals] = useState(false);
   const [orders, setOrders] = useState([]);
   const [itemType, setItemType] = useState("MED");
@@ -307,7 +337,8 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
     try {
       const action = event.nativeEvent.submitter?.value;
       const result = await hospital.getHospitalData(path, undefined, JSON.stringify({
-        note, vitals, itemType, orderItems: items, finish: action === "finish", admit: action === "admit",
+        note, vitals, diagnosis: input.get("diagnosis"), icd10Code: selectedIcd10?.code, itemType, orderItems: items,
+        finish: action === "finish", admit: action === "admit",
       }));
       setStatus(result.status);
       if (result.admissionId) {
@@ -316,6 +347,7 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
       }
       if (result.savedNote) setSavedNote(result.savedNote);
       if (result.savedVitals) setSavedVitals(result.savedVitals);
+      if (result.savedDiagnosis) setSavedDiagnoses((current) => [result.savedDiagnosis, ...current]);
       setEditingVitals(false);
       setMessage({ text: result.admissionId ? "Admission request saved." : {
         PHARMACY: "Medication order sent to the pharmacy queue.",
@@ -323,6 +355,7 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
         IN_CONSULTATION: items.length ? `${itemLabel} order saved.` : "Consultation records saved.",
       }[result.status] });
       form.reset();
+      setSelectedIcd10(null);
       setOrders([]);
       setDraftPage(1);
     } catch (error) {
@@ -376,6 +409,13 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
       role={message.error ? "alert" : "status"}>{message.text}</p>}
     {editable ? <form className="consultation-form" onSubmit={save}>
       <NoteFields disabled={saving} />
+      <fieldset className="dashboard-section" disabled={saving}>
+        <legend>Diagnosis</legend>
+        <div className="clinical-fields">
+          <label>Diagnosis details<textarea name="diagnosis" rows={3} maxLength={2000} /></label>
+          <Icd10Field selected={selectedIcd10} onChange={setSelectedIcd10} />
+        </div>
+      </fieldset>
       {!canPrescribe && <VitalFields disabled={saving} />}
       {savedVitals && <SavedVitals vitals={savedVitals} editing={editingVitals} disabled={saving}
         onEdit={canPrescribe ? () => setEditingVitals(!editingVitals) : undefined} />}
@@ -449,6 +489,13 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
         status === "PHARMACY" ? "This visit is in the pharmacy queue." :
         status === "COMPLETED" ? "This consultation is complete." : "This visit is assigned to another doctor."}
     </p>}
+    {savedDiagnoses.length > 0 && <section className="dashboard-section">
+      <h2>Saved diagnoses</h2>
+      <ul>{savedDiagnoses.map(({ id, code, text, recordedAt }) => <li key={id}>
+        {[code, text].filter(Boolean).join(" · ")}
+        {recordedAt && <> · <Cell column="Recorded" value={recordedAt} /></>}
+      </li>)}</ul>
+    </section>}
     {savedNote && <SavedNote note={savedNote} />}
     {!editable && savedVitals && <SavedVitals vitals={savedVitals} />}
   </>;

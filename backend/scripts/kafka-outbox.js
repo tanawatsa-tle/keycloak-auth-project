@@ -6,6 +6,22 @@ import pg from "pg";
 const { Kafka, Partitioners } = KafkaJS;
 const outboxes = [
   {
+    table: "emr.appointment_event_outbox",
+    topics: ["created", "updated", "cancelled"].map(type => "hospital.appointment." + type),
+    topic: event => "hospital.appointment." + event.event_type,
+    message: (event) => ({
+      key: event.appointment_id,
+      value: JSON.stringify({
+        eventId: event.event_id,
+        eventType: "APPOINTMENT_" + event.event_type.toUpperCase(),
+        version: 1,
+        timestamp: event.occurred_at,
+        source: "appointment-service",
+        data: { appointmentId: event.appointment_id },
+      }),
+    }),
+  },
+  {
     table: "emr.opd_event_outbox",
     topic: "hospital.opd.events.v1",
     message: (event) => ({
@@ -64,8 +80,8 @@ async function setupTopics() {
   try {
     await admin.connect();
     const existing = await admin.listTopics();
-    const topics = outboxes.filter(({ topic }) => !existing.includes(topic))
-      .map(({ topic }) => ({ topic, numPartitions: 1, replicationFactor: 1 }));
+    const topics = outboxes.flatMap(({ topic, topics }) => topics ?? [topic]).filter(topic => !existing.includes(topic))
+      .map(topic => ({ topic, numPartitions: 1, replicationFactor: 1 }));
     if (topics.length) await admin.createTopics({ topics });
   } finally {
     await admin.disconnect();
@@ -83,7 +99,7 @@ async function publishNext({ table, topic, message }) {
       LIMIT 1 FOR UPDATE SKIP LOCKED
     `);
     if (event) {
-      await producer.send({ topic, messages: [message(event)] });
+      await producer.send({ topic: typeof topic === "function" ? topic(event) : topic, messages: [message(event)] });
       await client.query(`DELETE FROM ${table} WHERE sequence = $1`, [event.sequence]);
     }
     await client.query("COMMIT");

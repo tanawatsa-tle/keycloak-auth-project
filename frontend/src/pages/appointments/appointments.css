@@ -1,0 +1,176 @@
+.appt {
+  --appt-ink: #132e2a;
+  --appt-muted: #465f58;
+  --appt-teal: #126753;
+  --appt-line: #d7e4df;
+  --appt-soft: #edf7f1;
+  color: var(--appt-ink);
+  max-width: 1160px;
+  margin-inline: auto;
+}
+
+.appt-signin {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: clamp(1rem, 3vw, 2rem);
+  max-width: none;
+}
+
+.appt h1 { font-size: clamp(1.7rem, 3vw, 2.6rem); margin: 0; line-height: 1.25; }
+.appt h2 { font-size: 1.15rem; margin: 0 0 14px; }
+.appt p { color: var(--appt-muted); margin: 6px 0; }
+.appt a { color: var(--appt-teal); font-weight: 650; }
+.appt-heading, .appt-actions, .appt-month, .appt-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.appt-heading { margin-bottom: 22px; }
+.appt-panel {
+  border: 1px solid var(--appt-line);
+  border-radius: 18px;
+  background: #fff;
+  padding: clamp(16px, 3vw, 28px);
+  margin-bottom: 16px;
+  box-shadow: 0 4px 12px rgb(19 46 42 / 4%);
+}
+.appt-form, .appt-ticket { display: grid; align-content: start; gap: 16px; }
+.appt-signin .appt-panel { margin-bottom: 0; }
+.appt-signin .appt-actions { justify-content: flex-start; }
+.appt label { display: grid; gap: 7px; font-weight: 650; }
+.appt input, .appt select, .appt textarea {
+  padding: 10px 12px;
+  border: 1px solid #a5beb4;
+  border-radius: 9px;
+  background: white;
+  color: inherit;
+  width: 100%;
+  min-height: 42px;
+  font: inherit;
+  font-weight: 400;
+}
+.appt button, .appt .appt-primary {
+  border-radius: 9px;
+  background: white;
+  color: var(--appt-teal);
+  border: 1px solid #a5beb4;
+  font: inherit;
+  font-weight: 650;
+  padding: 9px 14px;
+  min-height: 40px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.appt .appt-primary {
+  width: fit-content;
+  background: var(--appt-teal);
+  border-color: var(--appt-teal);
+  color: white;
+}
+.appt button:disabled { opacity: .45; cursor: default; }
+.appt :focus-visible { outline: 3px solid #438877; outline-offset: 2px; }
+.appt [aria-pressed="true"] { background: var(--appt-teal); color: white; }
+.appt p.appt-error { background: #fff2ee; color: #8b291e; padding: 10px 14px; border-radius: 8px; }
+.appt-steps, .appt-slots { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.appt-steps span { padding: 5px 10px; border-radius: 20px; color: var(--appt-muted); background: #f3f5f4; }
+.appt-steps [aria-current] { background: var(--appt-soft); color: var(--appt-teal); font-weight: 700; }
+.appt-list { padding: 0; list-style: none; }
+.appt-list li { border-top: 1px solid var(--appt-line); padding: 14px 0; }
+.appt-list li > div { flex: 1 1 210px; }
+.appt-status { display: inline-block; width: fit-content; padding: 4px 10px; border-radius: 20px; background: var(--appt-soft); color: var(--appt-teal); white-space: nowrap; }
+.appt-summary { display: grid; gap: 0 22px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); margin: 0; }
+.appt-summary > div { border-top: 1px solid var(--appt-line); padding: 10px 0; min-width: 0; }
+.appt-summary dt { color: var(--appt-muted); }
+.appt-summary dd { margin: 4px 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.appt-barcode { text-align: center; padding: 20px; background: #fff; border: 1px dashed var(--appt-line); }
+.appt-barcode svg { display: block; width: min(100%, 340px); margin: 0 auto 8px; fill: black; }
+.appt-picker { padding-block: 8px; }
+.appt-calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-block: 10px; text-align: center; }
+.appt-calendar button { padding-inline: 0; }
+.appt-slot-groups { display: grid; gap: 8px; }
+.appt-slots { margin-block: 5px; }
+.appt-booking-actions { display: grid; gap: 10px; }
+.appt-booking-actions .appt-actions { justify-content: flex-start; }
+.appt-filters, .appt-search { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.appt-filters label, .appt-search label { flex: 1 1 185px; }
+.appt-search { margin-top: 16px; }
+.appt-table-wrap { overflow-x: auto; }
+.appt table { border-collapse: collapse; width: 100%; text-align: left; }
+.appt tr { border-bottom: 1px solid var(--appt-line); }
+.appt td, .appt th { padding: 12px; vertical-align: top; }
+.appt td .appt-picker { min-width: 260px; }
+
+.dashboard--patient .dashboard-body,
+.dashboard-body:has(> .dashboard-content > .appt-staff) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+}
+
+.dashboard--patient .dashboard-content,
+.dashboard-content:has(> .appt-staff) {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin-inline: 0;
+}
+
+.dashboard--patient .dashboard-content {
+  display: flex;
+  flex-direction: column;
+}
+
+.dashboard-content:has(> .appt-staff) { grid-template-rows: minmax(0, 1fr); }
+
+.dashboard-content:has(> .dashboard-error + .appt-staff) {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.appt-staff {
+  display: grid;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.dashboard--patient .appt,
+.appt-staff .appt {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: none;
+}
+
+.dashboard--patient .appt,
+.dashboard--patient .appt > .appt-panel:last-child,
+.appt-staff-results {
+  flex: 1;
+  margin-bottom: 0;
+}
+.appt-staff-search {
+  display: grid;
+  grid-template-columns: minmax(155px, 1fr) minmax(190px, 2fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.appt-schedule { list-style: none; padding: 0; margin: 0; }
+.appt-schedule li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 5.5rem 10rem minmax(0, 11rem);
+  align-items: center;
+  gap: 16px;
+  padding-block: 15px;
+  border-top: 1px solid var(--appt-line);
+}
+.appt-schedule li:last-child { border-bottom: 1px solid var(--appt-line); }
+.appt-schedule time { font-variant-numeric: tabular-nums; }
+.appt-arrival { justify-self: end; }
+
+@container (max-width: 640px) {
+  .appt-staff-search { grid-template-columns: 1fr; }
+  .appt-schedule li { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; }
+  .appt-arrival { justify-self: start; }
+}

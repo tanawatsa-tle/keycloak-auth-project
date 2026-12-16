@@ -8,7 +8,11 @@ export default function useHospitalData(path, body) {
     if (path !== "opd/consultation" && path !== "opd/consultation/queue/current") return;
     const refresh = () => setRevision(n => n + 1);
     window.addEventListener("opd-refresh", refresh);
-    return () => window.removeEventListener("opd-refresh", refresh);
+    const timer = path === "opd/consultation" ? window.setInterval(refresh, 15000) : null;
+    return () => {
+      window.removeEventListener("opd-refresh", refresh);
+      window.clearInterval(timer);
+    };
   }, [path]);
   useEffect(() => {
     const controller = new AbortController();

@@ -1,3 +1,4 @@
+import { appointmentsController } from "./controllers/appointments.js";
 import { accountProfile } from "./repositories/account-profile.js";
 import { readFileSync } from "node:fs";
 import { notificationWriter } from "./repositories/notifications.js";
@@ -313,6 +314,7 @@ async function startServer() {
     const accounts = accountProfile(hospital);
     const controllers = [
       healthController(),
+      appointmentsController(hospital, requireAuth),
       authController({ accounts,
         requireAuth, saveSession, applyTokens, userForResponse, keycloakLogoutUrl, oidcConfig, BACKEND_URL, FRONTEND_URL,
       }),
