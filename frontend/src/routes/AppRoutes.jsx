@@ -5,7 +5,7 @@ import keycloak from "../services/keycloak";
 import { hospital } from "../services/hospital";
 import HomePage from "../pages/HomePage";
 import { Dashboard, PersonalInformation, PatientPage, AdminPage, AuditPage } from "../pages/Dashboards";
-import { PharmacyPage, PharmacyHistoryPage, RegistrationPage, SettingsPage, DoctorQueuePage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
+import { MedicationInventoryPage, PharmacyPage, PharmacyHistoryPage, RegistrationPage, SettingsPage, DoctorQueuePage, ConsultationPage, PatientHistoryPage, PatientVisitPage } from "../pages/hospital/HospitalPages";
 
 import PatientRegistryPage from "../pages/hospital/PatientRegistryPage";
 import NurseTriagePage from "../pages/hospital/NurseTriagePage";
@@ -53,6 +53,7 @@ function AppRoutes() {
     [pages.includes("history"), "/patient-care-history", "Patient care history"],
     [pages.includes("pharmacy"), "/pharmacy/dispense", "Pharmacy dispensing"],
     [pages.includes("pharmacy"), "/pharmacy/history", "Dispensing history"],
+    [pages.includes("pharmacy"), "/pharmacy/inventory", "Medication inventory"],
     [role === "admin" || pages.includes("settings"), "/admin/settings", "Hospital settings"],
   ].filter(([allowed]) => allowed).map(([, path, label]) => [path, label]);
   const clinicalHome = pages.includes("triage") ? "/nurse-triage" : pages.includes("consultation") ? "/doctor-queue" : links[0]?.[0];
@@ -89,6 +90,7 @@ function AppRoutes() {
           {pages.includes("pharmacy") && <>
             <Route path="/pharmacy/dispense" element={<PharmacyPage />} />
             <Route path="/pharmacy/history" element={<PharmacyHistoryPage />} />
+            <Route path="/pharmacy/inventory" element={<MedicationInventoryPage />} />
           </>}
           {(role === "admin" || pages.includes("settings")) && <Route path="/admin/settings" element={<SettingsPage canManageAccounts={role === "admin"} />} />}
           {role === "admin" && <>

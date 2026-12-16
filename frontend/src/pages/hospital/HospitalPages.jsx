@@ -241,10 +241,7 @@ const draftPageSize = 4;
 
 const labTests = ["Complete blood count (CBC)", "Fasting blood glucose", "HbA1c", "Creatinine", "Lipid panel", "Urinalysis"];
 const orderLabels = { LAB: "Lab test", PROCEDURE: "Procedure", MED: "Medication" };
-const mockMedications = {
-  INJECTION: ["Ceftriaxone injection", "Dexamethasone injection", "Lidocaine injection", "Ondansetron injection"],
-  TAKE_HOME: ["Amoxicillin capsule", "Cetirizine tablet", "Ibuprofen tablet", "Omeprazole capsule", "Paracetamol tablet"],
-};
+const injectionNames = ["Ceftriaxone injection", "Dexamethasone injection", "Lidocaine injection", "Ondansetron injection"];
 
 function Icd10Field({ selected, onChange }) {
   const [search, setSearch] = useState("");
@@ -284,6 +281,10 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
   const isMed = itemType === "MED";
   const itemLabel = orderLabels[itemType];
   const medicationListId = useId();
+  const { data: catalog, loading: catalogLoading, error: catalogError } = useHospitalData(
+    canPrescribe && orders.some(item => item.medType === "TAKE_HOME") ? "pharmacy/medications" : null,
+  );
+  const medications = catalog?.medications ?? [];
   const [draftPage, setDraftPage] = useState(1);
   const draftPageCount = Math.ceil(orders.length / draftPageSize);
   const firstDraft = (draftPage - 1) * draftPageSize;
@@ -293,9 +294,9 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
     setDraftPage(Math.floor(orders.length / draftPageSize) + 1);
   }
 
-  function updateOrderItem(key, field, value) {
+  function updateOrderItem(key, field, value, details) {
     setOrders((current) => current.map((order) => order.key === key
-      ? { ...order, ...(field === "medType" && { name: "", route: "" }), [field]: value }
+      ? { ...order, ...(field === "medType" && { name: "", route: "", medicationId: null }), [field]: value, ...details }
       : order));
   }
 
@@ -329,8 +330,8 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
       setMessage({ error: true, text: `Check the name, quantity, and details for order item ${invalidIndex + 1}.` });
       return;
     }
-    const items = orders.map(({ name, medType, quantity, instructions, frequency, tubeColor, dosePerTime, route }) => ({
-      name, ...(isMed && { medType, quantity, instructions, frequency, dosePerTime, route }), ...(isLab && { tubeColor }),
+    const items = orders.map(({ name, medicationId, medType, quantity, instructions, frequency, tubeColor, dosePerTime, route }) => ({
+      name, ...(isMed && { medicationId, medType, quantity, instructions, frequency, dosePerTime, route }), ...(isLab && { tubeColor }),
     }));
     setSaving(true);
     setMessage(null);
@@ -422,11 +423,9 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
       {editingVitals && <VitalFields disabled={saving} initialValues={savedVitals} />}
       {canPrescribe && <fieldset className="dashboard-section" disabled={saving}>
         <legend>Clinical order</legend>
-        {isMed && Object.entries(mockMedications).map(([type, names]) => (
-          <datalist id={`${medicationListId}-${type}`} key={type}>
-            {names.map((name) => <option key={name} value={name} />)}
-          </datalist>
-        ))}
+        {isMed && <datalist id={medicationListId}>
+          {injectionNames.map((name) => <option key={name} value={name} />)}
+        </datalist>}
         <div className="clinical-fields">
           <label>Order category<select value={itemType} disabled={orders.length > 0} onChange={(event) => setItemType(event.target.value)}>
             <option value="LAB">Lab</option>
@@ -452,8 +451,19 @@ function ConsultationForm({ path, patient, canRecord, canPrescribe, latestNote, 
               <label>Tube color<input value={item.tubeColor} onChange={(event) => updateOrderItem(item.key, "tubeColor", event.target.value)}
                 maxLength={30} /></label>
             </>}
-            {(!isLab && (!isMed || item.medType)) && <label>{itemLabel} name<input value={item.name}
-              list={isMed ? `${medicationListId}-${item.medType}` : undefined}
+            {isMed && item.medType === "TAKE_HOME" && <label>Medication
+              <select required value={item.medicationId ?? ""} onChange={(event) => {
+                const selected = medications.find(({ id }) => id === Number(event.target.value));
+                updateOrderItem(item.key, "name", selected?.name ?? "", { medicationId: selected?.id ?? null });
+              }}>
+                <option value="">{catalogLoading ? "Loading medications…" : "Select a medication"}</option>
+                {medications.map(({ id, name, unit }) => <option key={id} value={id}>{name} · {unit}</option>)}
+              </select>
+              {catalogError && <span role="alert">{catalogError}</span>}
+              {catalog && !medications.length && <span>Ask the pharmacy to add the medication to the catalog.</span>}
+            </label>}
+            {(!isLab && (!isMed || item.medType === "INJECTION")) && <label>{itemLabel} name<input value={item.name}
+              list={isMed ? medicationListId : undefined}
               placeholder={isMed ? "Select or type a medication name" : undefined}
               autoComplete={isMed ? "off" : undefined}
               onChange={(event) => updateOrderItem(item.key, "name", event.target.value)} maxLength={200} required /></label>}
@@ -613,7 +623,7 @@ function PrescriptionQueue({ rows }) {
       <p>Patient HN {selectedItems[0]["Patient (HN)"]}</p>
       <p>Allergies: {selectedItems[0].Allergies || "Not recorded"}</p>
       <ul>{selectedItems.map((item, index) => <li key={index}>
-        {item.Medication} · Quantity {item.Quantity}{item.Instructions && ` · ${item.Instructions}`}
+        {item.Medication} · Quantity {item.Quantity}{item.Unit && ` ${item.Unit}`}{item.Instructions && ` · ${item.Instructions}`}
       </li>)}</ul>
       <div className="clinical-actions">
         <button type="button" className="primary-button" onClick={dispense} disabled={saving}>
@@ -623,7 +633,7 @@ function PrescriptionQueue({ rows }) {
       </div>
     </section>}
     <DataTable title="Prescription queue" rows={pending} filterStatus
-      columns={[...prescriptionColumns, "Allergies", "Status", "Ordered"]}
+      columns={[...prescriptionColumns, "Unit", "Allergies", "Status", "Ordered"]}
       empty="No prescriptions are waiting to be dispensed."
       rowAction={(row, previous) => previous?.Order !== row.Order && (
         <button type="button" disabled={saving} onClick={() => { setSelectedOrder(row.Order); setMessage(null); }}
@@ -637,6 +647,114 @@ export function PharmacyPage() {
     <Heading title="Pharmacy dispensing">Review and confirm take-home prescriptions.</Heading>
     <div><Link className="record-link-button" to="/pharmacy/history">Dispensing history</Link></div>
     <HospitalResult path="pharmacy">{({ rows }) => <PrescriptionQueue rows={rows} />}</HospitalResult>
+  </>;
+}
+
+function MedicationInventory({ medications }) {
+  const [rows, setRows] = useState(medications);
+  const [editing, setEditing] = useState(null);
+  const [deleting, setDeleting] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  async function save(event) {
+    event.preventDefault();
+    const input = new FormData(event.currentTarget);
+    setSaving(true);
+    setMessage(null);
+    try {
+      const medication = await hospital.saveMedication(editing.id, {
+        name: input.get("name"), unit: input.get("unit"), stock: input.get("stock"), version: editing.version,
+      });
+      setRows(current => [...current.filter(row => row.id !== medication.id), medication]
+        .sort((a, b) => a.name.localeCompare(b.name)));
+      setEditing(null);
+      setMessage({ text: `${medication.name} saved.` });
+    } catch (error) {
+      setMessage({ error: true, text: error.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const { id } = await hospital.deleteMedication(deleting.id, deleting.version);
+      setRows(current => current.filter(row => row.id !== id));
+      setMessage({ text: `${deleting.name} deleted.` });
+      setDeleting(null);
+    } catch (error) {
+      setMessage({ error: true, text: error.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function refresh() {
+    setSaving(true);
+    setMessage(null);
+    try {
+      const result = await hospital.getHospitalData("pharmacy/medications");
+      setRows(result.medications);
+      setDeleting(null);
+      setEditing(null);
+    } catch (error) {
+      setMessage({ error: true, text: error.message });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <>
+    <div className="clinical-actions">
+      <button className="primary-button" type="button" disabled={saving} onClick={() => { setEditing({}); setDeleting(null); setMessage(null); }}>Add medication</button>
+      <button type="button" disabled={saving} onClick={refresh}>Refresh stock</button>
+    </div>
+    {message && <p role={message.error ? "alert" : "status"} className={message.error ? "dashboard-error" : undefined}>{message.text}</p>}
+    {deleting && <section className="dashboard-section">
+      <h2>Delete {deleting.name}?</h2>
+      <p>This will remove the medication and its stock balance from the inventory.</p>
+      <div className="clinical-actions">
+        <button type="button" disabled={saving} onClick={remove}>{saving ? "Deleting…" : "Confirm delete"}</button>
+        <button type="button" disabled={saving} onClick={() => setDeleting(null)}>Cancel</button>
+      </div>
+    </section>}
+    {editing && <form key={editing.id ?? "new"} className="dashboard-section" onSubmit={save}>
+      <fieldset disabled={saving}>
+        <legend>{editing.id ? "Edit medication" : "Add medication"}</legend>
+        <div className="clinical-fields">
+          <label>Medication name<input name="name" defaultValue={editing.name} maxLength={200} required /></label>
+          <label>Stock unit<input name="unit" defaultValue={editing.unit} maxLength={40} readOnly={Boolean(editing.id)} required /></label>
+          <label>Stock on hand<input name="stock" type="number" min="0" max="99999999.99" step="0.01"
+            defaultValue={editing.stock} required /></label>
+        </div>
+        <div className="clinical-actions">
+          <button className="primary-button" type="submit">{saving ? "Saving…" : "Save medication"}</button>
+          <button type="button" onClick={() => setEditing(null)}>Cancel</button>
+        </div>
+      </fieldset>
+    </form>}
+    <div className="inventory-table">
+      <DataTable title="Stock on hand" rows={rows.map(row => ({ ...row, Medication: row.name, Unit: row.unit, Stock: row.stock }))}
+        columns={["Medication", "Unit", "Stock"]} empty="The medication catalog is empty."
+        rowAction={row => <div className="inventory-row-actions">
+          <button type="button" disabled={saving} aria-label={`Edit ${row.name}`}
+            onClick={() => { setEditing(row); setDeleting(null); setMessage(null); }}>Edit</button>
+          <button type="button" disabled={saving} aria-label={`Delete ${row.name}`}
+            onClick={() => { setDeleting(row); setEditing(null); setMessage(null); }}>Delete</button>
+        </div>} />
+    </div>
+  </>;
+}
+
+export function MedicationInventoryPage() {
+  return <>
+    <Heading title="Medication inventory" />
+    <HospitalResult path="pharmacy/medications">
+      {({ medications }) => <MedicationInventory medications={medications} />}
+    </HospitalResult>
   </>;
 }
 

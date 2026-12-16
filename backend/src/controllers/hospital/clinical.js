@@ -1,5 +1,6 @@
 import { checkedPrivacy } from "../../services/patient-privacy.js";
 import { recordOpdEvent } from "../../opd-events.js";
+import { recordPharmacyEvent } from "../../services/pharmacy-events.js";
 import { randomBytes } from "node:crypto";
 import { hospitalController } from "./controller.js";
 import { staffPages } from "../../constants/hospital-access.js";
@@ -128,6 +129,8 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
       if (!isMed) return false;
       const medType = item.medType ?? (body.itemType === undefined ? "TAKE_HOME" : null);
       return !["INJECTION", "TAKE_HOME"].includes(medType) ||
+        (item.medicationId != null && (medType !== "TAKE_HOME" || !Number.isInteger(item.medicationId) ||
+          item.medicationId < 1 || item.medicationId > 2147483647)) ||
         typeof item.quantity !== "string" || !/^[0-9]{1,8}(\.[0-9]{1,2})?$/.test(item.quantity) || Number(item.quantity) <= 0 ||
         typeof item.instructions !== "string" || !item.instructions.trim() || item.instructions.length > 2000 ||
         typeof item.frequency !== "string" || item.frequency.length > 30 ||
@@ -155,6 +158,18 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
       if (visit.status !== "IN_CONSULTATION" ||
           visit.doctor_staff_id !== staff.staff_id) {
         return { code: 409, message: "This visit is no longer available for editing." };
+      }
+
+      const medicationIds = [...new Set(orderItems.filter(takeHome).map(item => item.medicationId).filter(id => id != null))];
+      const medications = new Map();
+      if (medicationIds.length) {
+        const { rows } = await client.query(`
+          SELECT medication_id, name FROM orders.medications WHERE medication_id = ANY($1::integer[])
+        `, [medicationIds]);
+        for (const medication of rows) medications.set(medication.medication_id, medication.name);
+        if (medications.size !== medicationIds.length) {
+          return { code: 400, message: "Choose a medication from the catalog." };
+        }
       }
 
       let savedDiagnosis;
@@ -199,12 +214,14 @@ export function clinicalController({ query, staffFor, accountTransaction }, requ
             VALUES ($1, $2, $3, 'PENDING') RETURNING order_id
           `, [visit.visit_id, staff.staff_id, orderType]);
           orderIds.set(orderType, order.order_id);
+          if (orderType === "TAKE_HOME") await recordPharmacyEvent(client, order.order_id, "order.created");
         }
         const { name, quantity, instructions, frequency, tubeColor, dosePerTime, route } = entry;
+        const medicationId = takeHome(entry) ? entry.medicationId ?? null : null;
         const { rows: [item] } = await client.query(`
-          INSERT INTO orders.clinical_order_items (order_id, item_name, item_type, quantity)
-          VALUES ($1, $2, $3, $4) RETURNING id
-        `, [orderIds.get(orderType), name.trim(), itemType, isMed ? quantity : 1]);
+          INSERT INTO orders.clinical_order_items (order_id, item_name, item_type, quantity, medication_id)
+          VALUES ($1, $2, $3, $4, $5) RETURNING id
+        `, [orderIds.get(orderType), medications.get(medicationId) ?? name.trim(), itemType, isMed ? quantity : 1, medicationId]);
         if (isLab) {
           await client.query(`
             INSERT INTO orders.order_lab_results (order_item_id, tube_color) VALUES ($1, $2)

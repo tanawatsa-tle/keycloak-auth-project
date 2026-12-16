@@ -15,6 +15,7 @@ export default function useHospitalData(path, body) {
     };
   }, [path]);
   useEffect(() => {
+    if (!path) return;
     const controller = new AbortController();
     hospital.getHospitalData(path, controller.signal, body).then((data) => {
       if (!controller.signal.aborted) setResult({ path, body, data });

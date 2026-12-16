@@ -126,3 +126,10 @@ Worker ใช้ HOSPITAL_DATABASE_URL จาก backend/.env โดยเปล
 ### ศูนย์แจ้งเตือน
 
 หลังรัน migration ให้บัญชี Backend มีสิทธิ์ SELECT, INSERT และ UPDATE (read_at) บน emr.opd_notifications โดย migration ให้สิทธิ์นี้กับ mcp_reader หากมีบัญชีนี้ในฐานข้อมูล Consumer บันทึกข้อความเข้าใหม่แยกตามเจ้าหน้าที่ที่เปิดใช้งานในแผนกก่อนส่ง SSE และใช้คีย์ (staff_id, event_id) กันบันทึกซ้ำ กระดิ่งโหลดครั้งละ 20 รายการ สูงสุด 500 รายการล่าสุด การกดรายการจะทำเครื่องหมายว่าอ่านแล้วและเปิดคิว ส่วน Mark all as read ครอบคลุมทุกรายการในแผนกของบัญชีนั้น การปิด Toast ไม่เปลี่ยนสถานะอ่านแล้ว
+
+
+## เหตุการณ์ห้องยา (FR-05)
+
+API เขียน event ลง `orders.pharmacy_event_outbox` ใน transaction เดียวกับการสร้างใบสั่งยากลับบ้านหรือการยืนยันจ่ายยา Worker ส่ง `hospital.pharmacy.order.created` และ `hospital.pharmacy.dispensed` โดยใช้รหัสใบสั่งเป็น message key และเป็น `data.orderId` ผู้รับใช้ `eventId` ตรวจจับข้อความซ้ำได้
+
+ถ้าบัญชี runtime แยกจากบัญชี migration ให้บัญชี API มี `SELECT, INSERT, UPDATE, DELETE` บน `orders.medications`, `INSERT` บน outbox และ `USAGE` บน sequence ของทั้งสองตาราง บัญชี worker ต้องมี `SELECT, DELETE, UPDATE (sequence)` บน outbox เพื่ออ่าน ล็อก และลบข้อความที่ส่งสำเร็จ

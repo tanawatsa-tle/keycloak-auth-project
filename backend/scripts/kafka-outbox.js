@@ -6,6 +6,22 @@ import pg from "pg";
 const { Kafka, Partitioners } = KafkaJS;
 const outboxes = [
   {
+    table: "orders.pharmacy_event_outbox",
+    topics: ["hospital.pharmacy.order.created", "hospital.pharmacy.dispensed"],
+    topic: event => "hospital.pharmacy." + event.event_type,
+    message: (event) => ({
+      key: String(event.order_id),
+      value: JSON.stringify({
+        eventId: event.event_id,
+        eventType: event.event_type === "dispensed" ? "PHARMACY_DISPENSED" : "PHARMACY_ORDER_CREATED",
+        version: 1,
+        timestamp: event.occurred_at,
+        source: "pharmacy-service",
+        data: { orderId: event.order_id },
+      }),
+    }),
+  },
+  {
     table: "emr.appointment_event_outbox",
     topics: ["created", "updated", "cancelled"].map(type => "hospital.appointment." + type),
     topic: event => "hospital.appointment." + event.event_type,
